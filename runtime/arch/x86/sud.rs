@@ -36,8 +36,8 @@ use std::{
 };
 
 use crate::{
-    Error, process,
-    sys::linux::signal,
+    Error,
+    sys::linux::{signal, thread},
     vcpu::{Exit, Vcpu},
 };
 
@@ -303,8 +303,8 @@ fn install_handlers() {
     let mut saved: [libc::sigaction; HANDLED.len()] = unsafe { mem::zeroed() };
     ACTIVE.store(true, Ordering::Relaxed);
     signal::reserve_host_signal(libc::SIGSYS);
-    signal::reserve_host_signal(process::interrupt_signal());
-    process::install_interrupt_handler();
+    signal::reserve_host_signal(thread::reserved_signal());
+    thread::reinstall_interrupt_handler();
     for (i, (signo, handler)) in HANDLED
         .into_iter()
         .zip([
@@ -339,7 +339,7 @@ fn uninstall_handlers() {
         unsafe { libc::sigaction(signo, &sa, ptr::null_mut()) };
         signal::release_host_signal(signo);
     }
-    signal::release_host_signal(process::interrupt_signal());
+    signal::release_host_signal(thread::reserved_signal());
     ACTIVE.store(false, Ordering::Relaxed);
     *installed = None;
 }
