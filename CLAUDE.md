@@ -67,6 +67,21 @@ Write the subject as `<area>: <change>` when one subsystem owns the change (`run
 
 Every commit must have a body that makes sense without the diff or review conversation. Follow the subject with a blank line and flowing prose, hard-wrapped at 78 columns. Begin with the concrete failure or limitation that motivated the patch, then explain the change and the behavior or invariant it establishes. Call out meaningful tradeoffs and finish with the regression coverage or other verification. Prefer specific paths, commands, error values, and before/after behavior over a generic summary of the diff. Never omit the body on the grounds that the change is small or self-evident: the purpose of the log is to preserve why the change was worth making.
 
+## Pull Requests
+
+A pull request's title is a subject too, written the same way as a commit's.
+
+A pull request's description is mandatory and is written for a reader who has not seen the code or the commits, and does not know how the part being changed works. It stands on its own, in four parts:
+
+1. **Background**: how the part being changed works today, as far as the problem needs it. A few sentences.
+2. **Problem**: what is wrong or missing, and why it matters, with the case that showed it.
+3. **Solution**: what the change does about it, as a whole. When most of the files changed are plumbing, say which have the logic.
+4. **Results**: numbers for the claims, such as a benchmark, timings, or sizes, measured before and after where there is a before. Then what was verified and what was not. Say so when a claim cannot be measured.
+
+Write it as it would be explained aloud: short sentences, plain words, a number or an example for a claim, a table for before and after.
+
+Leave the details of each change to the commits. A description does not list the commits, retell their messages, or list every flag and fix. When a pull request changes, rewrite its description to match.
+
 ## Writing for ARCHITECTURE.md
 
 Flowing Sun/DEC-style prose paragraphs. Bullets are reserved for genuine enumerations — auxv field names, lifecycle stages, layout entries — never as a substitute for explanatory sentences. Use numerals for technical quantities (`64-byte`, `16 bytes`). Citations are short: full first names, italicized venue abbreviation (e.g., *VEE '12*), DOI on its own at the end.
