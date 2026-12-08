@@ -48,7 +48,8 @@ sandbox in [`runtime/examples/sandbox/`](runtime/examples/sandbox).
 $ cargo install --git https://github.com/penberg/chimera chimera-cli
 ```
 
-From a checkout, use `cargo install --path cli` instead.
+From a checkout, run `make install` instead. It puts `chimera` in
+`~/.local/bin`; `make install PREFIX=/usr/local` names another place.
 
 ### 1. Start a sandboxed shell
 

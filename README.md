@@ -60,8 +60,9 @@ With no command, `chimera run` starts `/bin/bash` with a compact prompt naming
 its filesystem id. `--unsafe` replaces the id with `unsafe`; pass
 `--no-prompt` to leave the normal Bash prompt unchanged.
 
-From a checkout, install with `cargo install --path cli` instead. The
-[manual](MANUAL.md) covers the `chimera` command in full.
+From a checkout, run `make install` instead, which puts `chimera` in
+`~/.local/bin`; `PREFIX` names another place. The [manual](MANUAL.md) covers
+the `chimera` command in full.
 
 ## Library
 
