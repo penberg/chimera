@@ -5,6 +5,7 @@ The full design lives in `ARCHITECTURE.md`. Read it before making architectural 
 ## Building and Running Chimera
 
 - **Build**: `make build` (or `cargo build`) — produces `chimera` in the cargo target directory.
+- **Install**: `make install` builds an optimized `chimera` and copies it to `~/.local/bin`; `PREFIX`, `BINDIR` and `DESTDIR` relocate it, and `make uninstall` removes it.
 - **Run a guest binary**: `chimera run <program> [args...]`, e.g. `cargo run -q -- run /bin/ls -l`.
   - `--code-cache-size <MiB>` sets the translated-code cache capacity (default 256).
 - **Example embedders** (each has a README with details):

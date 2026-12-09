@@ -2,6 +2,15 @@ CARGO_TARGET_DIR := $(shell $(CURDIR)/scripts/cargo-target-dir)
 CHIMERA := $(CARGO_TARGET_DIR)/debug/chimera
 RUNNER ?= $(CHIMERA) run
 
+# `make install` puts an optimized `chimera` under PREFIX:
+#
+#   make install                     # in ~/.local
+#   make install PREFIX=/usr/local   # system-wide
+#
+# DESTDIR stages the tree somewhere else, for packaging.
+PREFIX ?= $(HOME)/.local
+BINDIR ?= $(PREFIX)/bin
+
 # Nothing about the copy-on-write filesystem is Linux-only; it has simply not
 # been built for anything else yet. So its tests stay unconditioned in the tree
 # and are dropped here instead, until the Darwin port catches up.
@@ -15,6 +24,22 @@ BACKENDS = dbt $(shell $(CHIMERA) run --backend sud --unsafe /bin/true >/dev/nul
 
 build:
 	cargo build --quiet
+
+# Cargo decides whether the binary is stale, not make: the target directory
+# may be shared with other checkouts, so a `chimera` newer than these sources
+# is not necessarily built from them.
+release:
+	cargo build --quiet --release --locked --package chimera-cli
+.PHONY: release
+
+install: release
+	install -d $(DESTDIR)$(BINDIR)
+	install -m 755 $(CARGO_TARGET_DIR)/release/chimera $(DESTDIR)$(BINDIR)/chimera
+.PHONY: install
+
+uninstall:
+	rm -f $(DESTDIR)$(BINDIR)/chimera
+.PHONY: uninstall
 
 check: conformance-native conformance
 .PHONY: check
