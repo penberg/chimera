@@ -8,6 +8,7 @@ use std::{
 };
 
 mod arch;
+mod personality;
 mod process;
 mod sys;
 mod syscall;
@@ -19,11 +20,12 @@ pub use syscall::{ForkHold, Passthrough, SyscallResult, SystemCall, SystemCalls}
 
 pub use sys::host_syscall;
 
+pub use personality::Personality;
+
 pub use sys::{
     fs::{
         namespace::{MountFlags, Namespace},
         overlayfs::OverlayFs,
-        personality::Personality,
         vfs::{
             DirEntry, Errno, File, FileType, Mode, OpenFlags, RenameFlags, Stat, StatFs, Timespec,
             Vfs, WriteResult,

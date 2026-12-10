@@ -36,7 +36,7 @@ use std::{
 
 use crate::{ForkHold, SyscallResult, SystemCall, SystemCalls, host_syscall};
 
-use super::{
+use crate::sys::fs::{
     delta::XATTR_NAMESPACE,
     namespace::{Namespace, Resolved, normalize},
     vfs::{DirEntry, Errno, File, FileType, Mode, OpenFlags, RenameFlags, Stat, Timespec},
