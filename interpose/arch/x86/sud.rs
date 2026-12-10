@@ -1,8 +1,8 @@
-//! A [`Vcpu`] that runs guest code natively and traps its system calls with
+//! A [`Backend`] that runs guest code natively and traps its system calls with
 //! Linux's syscall user dispatch (`PR_SET_SYSCALL_USER_DISPATCH`).
 //!
 //! Each guest thread arms dispatch with no exempt address range and with the
-//! selector byte in its `ThreadState`. [`Vcpu::run`] loads the guest's
+//! selector byte in its `ThreadState`. [`Backend::run`] loads the guest's
 //! register file, sets the selector to `BLOCK`, and jumps to the guest; from
 //! then on every system call the thread makes raises SIGSYS. Every signal
 //! handler Chimera installs ends a native residency the same way: if the
@@ -37,8 +37,8 @@ use std::{
 
 use crate::{
     Error,
+    backend::{Backend, Exit},
     sys::linux::{signal, thread},
-    vcpu::{Exit, Vcpu},
 };
 
 use super::dispatch::{EXIT_KIND_BLOCK, EXIT_KIND_SYSCALL, EXIT_KIND_TRAP, ThreadState};
@@ -78,7 +78,7 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// The signals whose host slots the backend takes over while it is active.
 const HANDLED: [libc::c_int; 2] = [libc::SIGSYS, libc::SIGTRAP];
 
-/// The attached vcpus, and the host dispositions their handlers replaced.
+/// The attached backends, and the host dispositions their handlers replaced.
 /// The first attach installs the handlers and the last detach restores what
 /// was there, so a program that runs a sandbox gets its own handlers back
 /// afterwards rather than handlers that reach a thread state that is gone.
@@ -152,18 +152,18 @@ unsafe extern "C" {
     fn chimera_sud_exit();
 }
 
-/// A [`Vcpu`] that runs guest code natively under syscall user dispatch.
+/// A [`Backend`] that runs guest code natively under syscall user dispatch.
 pub struct SyscallUserDispatch {
     /// The SIGSYS handler's alternate stack, mapped on first attach.
     alt_stack: *mut libc::c_void,
     /// The alternate stack the host thread had before the first attach,
-    /// restored when the vcpu is dropped.
+    /// restored when the backend is dropped.
     prev_alt_stack: libc::stack_t,
     /// The host thread dispatch is armed on, or 0.
     armed_tid: libc::pid_t,
 }
 
-// The raw pointers name memory this vcpu owns.
+// The raw pointers name memory this backend owns.
 unsafe impl Send for SyscallUserDispatch {}
 
 impl SyscallUserDispatch {
@@ -185,7 +185,7 @@ impl SyscallUserDispatch {
     }
 }
 
-impl Vcpu for SyscallUserDispatch {
+impl Backend for SyscallUserDispatch {
     fn attach(&mut self, state: &mut ThreadState) -> Result<(), Error> {
         if self.alt_stack.is_null() {
             let stack = unsafe {
@@ -237,7 +237,7 @@ impl Vcpu for SyscallUserDispatch {
             install_handlers();
         } else if self.armed_tid != tid {
             // A fork child attaching again: the parent's other threads, and
-            // their vcpus, do not exist here.
+            // their backends, do not exist here.
             if let Some(installed) = INSTALLED.lock().unwrap().as_mut() {
                 installed.attached = 1;
             }
@@ -280,7 +280,7 @@ impl Drop for SyscallUserDispatch {
     }
 }
 
-/// Install the SIGSYS and SIGTRAP handlers when the first vcpu attaches,
+/// Install the SIGSYS and SIGTRAP handlers when the first backend attaches,
 /// and take their host slots away from the guest's dispositions.
 ///
 /// SIGSYS and the interrupt signal are also kept out of the host mask. The
@@ -289,7 +289,7 @@ impl Drop for SyscallUserDispatch {
 /// nothing, so the interrupt signal is the only way to stop a thread that
 /// never makes a system call, and a guest mask that blocks it would leave an
 /// `execve` waiting for that thread forever. Its handler is installed again
-/// here: while no vcpu was attached the slot was not reserved, so a guest
+/// here: while no backend was attached the slot was not reserved, so a guest
 /// run by the translator may have replaced it. SIGTRAP can follow the guest's
 /// mask: the only SIGTRAP forced on the guest is an `int3`'s, which kills a
 /// guest that blocks it natively too, and any other blocked SIGTRAP stays
@@ -325,7 +325,7 @@ fn install_handlers() {
     *installed = Some(Installed { attached: 1, saved });
 }
 
-/// Undo [`install_handlers`] when the last vcpu detaches.
+/// Undo [`install_handlers`] when the last backend detaches.
 fn uninstall_handlers() {
     let mut installed = INSTALLED.lock().unwrap();
     let Some(state) = installed.as_mut() else {
@@ -411,7 +411,7 @@ pub fn abandon_guest() {
 /// End a native residency from a signal handler: if the handler interrupted
 /// native guest code, save the interrupted context as the guest's register
 /// file, record `exit_kind`, and rewrite the context so that `sigreturn`
-/// returns from [`Vcpu::run`]. Returns whether it did. Async-signal-safe;
+/// returns from [`Backend::run`]. Returns whether it did. Async-signal-safe;
 /// the handler must run with every signal blocked.
 pub fn preempt(ucontext: *mut libc::c_void, exit_kind: u64) -> bool {
     let Some(state) = interrupted_guest() else {

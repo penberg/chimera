@@ -1,9 +1,9 @@
 //! Guest threads on Darwin: the kernel's per-thread state and the loop that
-//! drives a thread's [`Vcpu`].
+//! drives a thread's [`Backend`].
 //!
 //! [`Thread::run`] is the loop: observe process-wide stops, deliver any
 //! pending guest signal, answer the branches that never reach the translator
-//! — the return sentinels and the libSystem [`Escapes`] — run the vcpu, and
+//! — the return sentinels and the libSystem [`Escapes`] — run the backend, and
 //! handle the [`Exit`] it returns, until the guest issues BSD `exit` or its
 //! `main` returns through the seeded link register. Multiple guest threads run
 //! concurrently: `bsdthread_create` spawns a host thread that runs this loop
@@ -21,9 +21,9 @@ use crate::{
         CALL_RETURN_SENTINEL, RETURN_SENTINEL, SIGRETURN_SENTINEL, ThreadState, X0, X1, X2, X3, X4,
         X5, X6, X7, X16, host_tsd_offset, publish_ctx, read_tsd_base,
     },
+    backend::{self, Backend, Exit},
     process::Process,
     sys::darwin::signal::Signals,
-    vcpu::{self, Exit, Vcpu},
 };
 
 // === Thread interruption ===
@@ -231,8 +231,8 @@ pub enum ExitReason {
 /// A guest thread: its register file plus the shared [`Process`] it runs in.
 pub struct Thread {
     pub state: Box<ThreadState>,
-    /// The virtual CPU that executes this thread's guest code.
-    vcpu: Box<dyn Vcpu>,
+    /// The backend that executes this thread's guest code.
+    backend: Box<dyn Backend>,
     process: Arc<Process>,
     /// Whether the run loop should keep iterating; cleared by BSD `exit`.
     pub running: bool,
@@ -280,7 +280,7 @@ impl Thread {
         state.pending_set = signals.pending_set_ptr() as u64;
         Ok(Self {
             state,
-            vcpu: vcpu::create(process.backend, Arc::clone(&process)),
+            backend: backend::create(process.backend, Arc::clone(&process)),
             process,
             running: false,
             exit_code: 0,
@@ -423,7 +423,7 @@ impl Thread {
         state.pending_set = signals.pending_set_ptr() as u64;
         Self {
             state,
-            vcpu: vcpu::create(process.backend, Arc::clone(&process)),
+            backend: backend::create(process.backend, Arc::clone(&process)),
             process,
             running: false,
             exit_code: 0,
@@ -481,7 +481,7 @@ impl Thread {
             state: &*self.state,
         };
 
-        self.vcpu.attach(&mut self.state)?;
+        self.backend.attach(&mut self.state)?;
         let escapes = Escapes::resolve();
 
         while self.running {
@@ -541,7 +541,7 @@ impl Thread {
             if self.escape(pc, &escapes)? {
                 continue;
             }
-            match self.vcpu.run(&mut self.state) {
+            match self.backend.run(&mut self.state) {
                 Exit::Syscall => self.handle_syscall(),
                 Exit::Breakpoint => self.raise_trap(),
                 // The guest branched into unmapped memory — a wild indirect
@@ -1050,7 +1050,7 @@ impl Thread {
         // initializer does — so the per-thread plumbing translated code needs
         // must be in place here. Both steps are idempotent for a thread
         // already inside `run`.
-        self.vcpu.attach(&mut self.state)?;
+        self.backend.attach(&mut self.state)?;
         if self.state.guest_tsd == 0 {
             self.state.guest_tsd = read_tsd_base();
         }
@@ -1115,7 +1115,7 @@ impl Thread {
                 eprintln!("chimera: guest branched to a bad address {pc:#x}");
                 crate::sys::darwin::fault::die(libc::SIGSEGV);
             }
-            match self.vcpu.run(&mut self.state) {
+            match self.backend.run(&mut self.state) {
                 Exit::Syscall => self.handle_syscall(),
                 // A `BRK` inside a guest call: end the call and let the outer
                 // run loop raise the trap, for the same reason a fault does —
@@ -1295,7 +1295,7 @@ pub fn run_guest_callback(process: &Arc<Process>, func: u64, arg: u64) {
     unsafe { libc::munmap(stack, GUEST_STACK_SIZE) };
     // The ctx is this frame's and dies with it; leave nothing for the next
     // native code on this thread to find. (`run_guest_call` attached the
-    // vcpu; there is no detach, since a thread the runtime owns keeps its
+    // backend; there is no detach, since a thread the runtime owns keeps its
     // ctx for life.)
     publish_ctx(std::ptr::null_mut());
 }

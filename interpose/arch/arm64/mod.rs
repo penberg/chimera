@@ -1,5 +1,5 @@
 //! AArch64 backend (Darwin/arm64): the guest register file and the translating
-//! [`Vcpu`] (`dispatch`), the `MAP_JIT` translated-block cache (`cache`), the
+//! [`Backend`] (`dispatch`), the `MAP_JIT` translated-block cache (`cache`), the
 //! basic-block translator that emits arm64 from arm64 (`translate`), and the
 //! assembly trampolines that cross between Chimera and translated guest code
 //! (`trampoline`). Satisfies the backend contract documented in [`crate::arch`].
@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use crate::Error;
 #[cfg(doc)]
-use crate::vcpu::Vcpu;
+use crate::backend::Backend;
 
 pub mod cache;
 pub mod dispatch;

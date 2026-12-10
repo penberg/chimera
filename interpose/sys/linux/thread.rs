@@ -1,8 +1,8 @@
 //! Guest threads: the kernel's per-thread state and the loop that drives a
-//! thread's [`Vcpu`].
+//! thread's [`Backend`].
 //!
 //! [`Thread::run`] is the loop: deliver any pending guest signal, observe
-//! process-wide stops, run the vcpu, and handle the [`Exit`] it returns — a
+//! process-wide stops, run the backend, and handle the [`Exit`] it returns — a
 //! system call, a breakpoint, a fetch fault, or a safepoint — until the guest
 //! issues `exit_group` or `exit`.
 
@@ -20,12 +20,12 @@ use crate::{
         },
         x86::sud,
     },
+    backend::{self, Backend, Exit},
     process::Process,
     sys::{
         linux::signal::Signals,
         mmap::{AddressSpace, copy_from_guest, copy_to_guest},
     },
-    vcpu::{self, Exit, Vcpu},
 };
 
 /// `SIGTRAP`, raised on a guest `int3`.
@@ -67,11 +67,11 @@ impl Drop for ThreadGuard {
 /// clearing `running` and recording an `exit_code`, and the run loop
 /// terminates on its next iteration.
 pub struct Thread {
-    /// The virtual CPU that executes this thread's guest code. Declared before
-    /// `state` so it drops first: the syscall user dispatch vcpu has given the
-    /// kernel a pointer into the register file, its selector byte, and must
+    /// The backend that executes this thread's guest code. Declared before
+    /// `state` so it drops first: the syscall user dispatch backend has given
+    /// the kernel a pointer into the register file, its selector byte, and must
     /// withdraw it while the register file is still alive.
-    vcpu: Box<dyn Vcpu>,
+    backend: Box<dyn Backend>,
     pub state: Box<ThreadState>,
     /// The shared process state. Every thread of a guest process holds an `Arc`
     /// to the same `Process`, so they translate into and map within one address
@@ -123,7 +123,7 @@ impl Thread {
         let signals = Signals::new(Arc::clone(&process.sig_table));
         let mut thread = Self {
             state: ThreadState::new(),
-            vcpu: vcpu::create(process.backend, Arc::clone(&process)),
+            backend: backend::create(process.backend, Arc::clone(&process)),
             process,
             signals,
             running: false,
@@ -155,7 +155,7 @@ impl Thread {
         state.pending_set = signals.pending_set_ptr() as u64;
         Self {
             state,
-            vcpu: vcpu::create(process.backend, Arc::clone(&process)),
+            backend: backend::create(process.backend, Arc::clone(&process)),
             process,
             signals,
             running: false,
@@ -191,9 +191,9 @@ impl Thread {
         );
         self.process.reset_after_fork(&self.state);
         // The child is a new host thread in a new process, and the kernel
-        // copies a vcpu's per-task setup (syscall user dispatch) no more than
+        // copies a backend's per-task setup (syscall user dispatch) no more than
         // a thread's, so attach again before the child runs guest code.
-        if let Err(err) = self.vcpu.attach(&mut self.state) {
+        if let Err(err) = self.backend.attach(&mut self.state) {
             eprintln!("chimera: fork child: {err}");
             std::process::exit(127);
         }
@@ -499,7 +499,7 @@ impl Thread {
         self.signals.mirror_host_mask();
         self.running = true;
 
-        self.vcpu.attach(&mut self.state)?;
+        self.backend.attach(&mut self.state)?;
 
         while self.running {
             self.deliver_pending_signals();
@@ -530,7 +530,7 @@ impl Thread {
                 break;
             }
 
-            match self.vcpu.run(&mut self.state) {
+            match self.backend.run(&mut self.state) {
                 Exit::Syscall => {
                     if let Some(reason) = self.handle_syscall() {
                         return Ok(reason);

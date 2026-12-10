@@ -410,8 +410,8 @@ impl Process {
     /// guards, which unlock on drop in both processes — the `pthread_atfork`
     /// discipline, applied at the one place Chimera forwards a fork. The
     /// lock order nests like `request_exec` (`exec_request`, then
-    /// `threads`); `addr_space` is never nested with either. The vcpu
-    /// backend's process-wide lock, which the child takes when it attaches
+    /// `threads`); `addr_space` is never nested with either. The backend's
+    /// process-wide lock, which the child takes when it attaches
     /// again, is held the same way.
     pub fn lock_for_fork(&self) -> ForkLocks<'_> {
         ForkLocks {
