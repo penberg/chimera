@@ -3,6 +3,7 @@
 
 pub mod run;
 pub mod fs;
+pub mod version;
 // A merged view is served over FUSE, which only the Linux kernel offers.
 #[cfg(target_os = "linux")]
 pub mod mount;

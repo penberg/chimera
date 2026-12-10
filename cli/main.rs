@@ -96,22 +96,7 @@ fn main() -> ExitCode {
         Command::Run(cmd) => cmd::run::run(cmd),
         #[cfg(target_os = "linux")]
         Command::Mount(cmd) => cmd::mount::command(cmd),
-        Command::Version(_) => version(),
+        Command::Version(cmd) => cmd::version::command(cmd),
         Command::Fs(cmd) => cmd::fs::command(cmd.action),
     }
-}
-
-fn version() -> ExitCode {
-    println!(
-        "chimera version {} {} {} {}",
-        env!("CARGO_PKG_VERSION"),
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-        if chimera::mpk_enabled() {
-            "mpk"
-        } else {
-            "nompk"
-        }
-    );
-    ExitCode::SUCCESS
 }
