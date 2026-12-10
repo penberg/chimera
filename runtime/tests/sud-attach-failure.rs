@@ -6,17 +6,21 @@
 //! The test runs without the libtest harness, so the sandbox runs on the
 //! process's main thread, whose alternate stack is the one checked.
 
+#[cfg(target_os = "linux")]
 use std::{mem, process::ExitCode, ptr};
 
+#[cfg(target_os = "linux")]
 use chimera::{Backend, Sandbox};
 use mimalloc::MiMalloc;
 
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 
+#[cfg(target_os = "linux")]
 const PR_SET_SYSCALL_USER_DISPATCH: u32 = 59;
 
 /// Make `prctl(PR_SET_SYSCALL_USER_DISPATCH, ...)` fail with `EINVAL`.
+#[cfg(target_os = "linux")]
 fn refuse_dispatch() {
     let stmt = |code: u32, k: u32| libc::sock_filter {
         code: code as u16,
@@ -57,6 +61,7 @@ fn refuse_dispatch() {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn main() -> ExitCode {
     let mut stack = vec![0u8; libc::SIGSTKSZ];
     let ss = libc::stack_t {
@@ -84,3 +89,8 @@ fn main() -> ExitCode {
     }
     ExitCode::SUCCESS
 }
+
+/// Syscall user dispatch is a Linux facility: another host has nothing to
+/// check here.
+#[cfg(not(target_os = "linux"))]
+fn main() {}

@@ -11,11 +11,6 @@ RUNNER ?= $(CHIMERA) run
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
 
-# Nothing about the copy-on-write filesystem is Linux-only; it has simply not
-# been built for anything else yet. So its tests stay unconditioned in the tree
-# and are dropped here instead, until the Darwin port catches up.
-EXCLUDE := $(if $(filter Darwin,$(shell uname -s)),--exclude fs,)
-
 # The backends `make conformance` runs the suite under: the translator, and
 # syscall user dispatch where the host can run it (x86-64 Linux 5.11 or
 # later), which the freshly built Chimera finds out by running a program
@@ -56,16 +51,25 @@ ci:
 conformance: build
 	@for backend in $(BACKENDS); do \
 	    echo "# backend: $$backend"; \
-	    CHIMERA_BACKEND=$$backend python3 testing/lit.py $(EXCLUDE) --runner "$(RUNNER)" || exit 1; \
+	    CHIMERA_BACKEND=$$backend python3 testing/lit.py --runner "$(RUNNER)" || exit 1; \
 	done
 .PHONY: conformance
 
 conformance-native:
-	python3 testing/lit.py $(EXCLUDE) --runner ""
+	python3 testing/lit.py --runner ""
 .PHONY: conformance-native
+
+# The suite through a release build of the runtime. Optimized code is what a
+# user actually runs, and it is not interchangeable with the debug build for
+# testing: the one known intermittent failure reproduces only here, so a green
+# `conformance` is not evidence about it.
+conformance-release:
+	cargo build --release --quiet
+	python3 testing/lit.py --runner "$(CARGO_TARGET_DIR)/release/chimera run"
+.PHONY: conformance-release
 
 # The suite with the copy-on-write filesystem bypassed: the guest mutates the
 # host directly, so this pins the passthrough path the overlay normally shields.
 conformance-unsafe: build
-	python3 testing/lit.py $(EXCLUDE) --runner "$(RUNNER) --unsafe"
+	python3 testing/lit.py --runner "$(RUNNER) --unsafe"
 .PHONY: conformance-unsafe
