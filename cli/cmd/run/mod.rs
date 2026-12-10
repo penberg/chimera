@@ -14,11 +14,11 @@ use std::{
     sync::Arc,
 };
 
-use chimera::{Backend, Personality, Sandbox};
+use chimera::{Personality, Sandbox};
 use chimera_fs::{HostFs, MountFlags, Namespace, OverlayFs, Vfs};
 
 use crate::cmd::fs;
-use crate::opts::RunCmd;
+use crate::opts::{Backend, RunCmd};
 
 /// The shell a run with no program starts: the user's own where the host
 /// names one, otherwise the platform's default.
@@ -202,7 +202,15 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let result = interpose(&cmd, backend, &program, args, root, zdotdir.as_deref());
+    let result = match backend {
+        Backend::Interpose(backend) => {
+            interpose(&cmd, backend, &program, args, root, zdotdir.as_deref())
+        }
+        #[cfg(target_os = "linux")]
+        Backend::Isolate => isolate(&program, args, root, zdotdir.as_deref()),
+        #[cfg(not(target_os = "linux"))]
+        Backend::Isolate => unreachable!("`isolate` is refused off Linux"),
+    };
     if let Some(fsys) = fsys {
         fsys.finish(cmd.rm);
     }
@@ -219,7 +227,7 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
 /// from `root` by the Personality.
 fn interpose(
     cmd: &RunCmd,
-    backend: Backend,
+    backend: chimera::Backend,
     program: &Path,
     args: &[String],
     root: Arc<dyn Vfs>,
@@ -250,6 +258,27 @@ fn zdotdir_env(dir: &Path) -> Vec<(OsString, OsString)> {
         .filter(|(key, _)| key != "ZDOTDIR")
         .chain([("ZDOTDIR".into(), dir.into())])
         .collect()
+}
+
+/// Run the guest in the isolation sandbox, with `root` served as its `/`.
+#[cfg(target_os = "linux")]
+fn isolate(
+    program: &Path,
+    args: &[String],
+    root: Arc<dyn Vfs>,
+    zdotdir: Option<&Path>,
+) -> Result<i32, String> {
+    let mut sandbox = chimera_isolate::Sandbox::new(program, root);
+    for (key, value) in zdotdir.map(zdotdir_env).into_iter().flatten() {
+        sandbox.env(key, value);
+    }
+    sandbox.args(args);
+    // The process that served the sandbox returns here too, after the
+    // guest's last process; its status goes nowhere.
+    match sandbox.run().map_err(|e| e.to_string())? {
+        chimera_isolate::Exit::Guest(code) => Ok(code),
+        chimera_isolate::Exit::Served => Ok(0),
+    }
 }
 
 /// The command line a filesystem's provenance records.

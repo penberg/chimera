@@ -1,0 +1,16 @@
+[package]
+name = "chimera-isolate"
+version = "0.0.1"
+edition = "2024"
+description = "Chimera's isolation sandbox: a guest run natively in namespaces, its root served over FUSE."
+license = "MIT"
+repository = "https://github.com/penberg/chimera"
+homepage = "https://github.com/penberg/chimera"
+
+[lib]
+name = "chimera_isolate"
+path = "lib.rs"
+
+[dependencies]
+chimera-fs = { path = "../fs" }
+libc = "0.2.186"

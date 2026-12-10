@@ -38,8 +38,15 @@ jobs:
       - name: test
         run: cargo test --workspace --locked
 
+      - name: allow unprivileged user namespaces
+        # Ubuntu's AppArmor denies an unprivileged process the capabilities
+        # of a user namespace it creates, which the isolation sandbox needs
+        # to mount its root.
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: conformance
         # Name the backends rather than let the Makefile probe for them: a
-        # regression that breaks syscall user dispatch also fails the probe,
-        # which would quietly drop the backend instead of failing the job.
-        run: make conformance BACKENDS="${{ runner.os == 'Linux' && 'dbt sud' || 'dbt' }}"
+        # regression that breaks a backend also fails the probe, which would
+        # quietly drop the backend instead of failing the job.
+        run: make conformance BACKENDS="${{ runner.os == 'Linux' && 'dbt sud isolate' || 'dbt' }}"

@@ -59,6 +59,7 @@ dependencies = [
  "argh",
  "chimera-fs",
  "chimera-interpose",
+ "chimera-isolate",
  "libc",
  "mimalloc",
 ]
@@ -84,6 +85,14 @@ dependencies = [
  "mimalloc",
  "regex",
  "thiserror",
+]
+
+[[package]]
+name = "chimera-isolate"
+version = "0.0.1"
+dependencies = [
+ "chimera-fs",
+ "libc",
 ]
 
 [[package]]

@@ -37,9 +37,9 @@ Beyond the host's own conditions, a run under Chimera also offers `chimera` and
 `<host>-chimera`, because a defect is usually the translator's rather than the
 host's — `XFAIL: darwin-chimera` expects the failure under `make conformance` on
 macOS while still demanding a pass from `make conformance-native`. The backend
-the run uses, `dbt` or `sud`, is offered as well, for a failure only one of
-them has. When the bug is fixed the run reports an `XPASS` and the marker comes
-out.
+the run uses, `dbt`, `sud` or `isolate`, is offered as well, for a failure only
+one of them has. When the bug is fixed the run reports an `XPASS` and the
+marker comes out.
 
 `XFAIL` says *deterministically* fails, so it is the wrong tool for a flake: a
 test that fails one run in ten would report `XPASS` — and fail the suite — the

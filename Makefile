@@ -11,11 +11,14 @@ RUNNER ?= $(CHIMERA) run
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
 
-# The backends `make conformance` runs the suite under: the translator, and
+# The backends `make conformance` runs the suite under: the translator,
 # syscall user dispatch where the host can run it (x86-64 Linux 5.11 or
-# later), which the freshly built Chimera finds out by running a program
-# under it. Run one with `make conformance BACKENDS=sud`.
-BACKENDS = dbt $(shell $(CHIMERA) run --backend sud --unsafe /bin/true >/dev/null 2>&1 && echo sud)
+# later), and the isolation sandbox where the host lets an unprivileged user
+# create namespaces and mount FUSE. The freshly built Chimera finds out by
+# running a program under each. Run one with `make conformance BACKENDS=sud`.
+BACKENDS = dbt \
+	$(shell $(CHIMERA) run --backend sud --unsafe /bin/true >/dev/null 2>&1 && echo sud) \
+	$(shell $(CHIMERA) run --backend isolate --rm /bin/true >/dev/null 2>&1 && echo isolate)
 
 build:
 	cargo build --quiet

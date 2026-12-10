@@ -1,5 +1,6 @@
 // RUN: %cc %s -o %t && rm -f %t.sock %t.ready
 // RUN: (%t serve %t.sock %t.ready &) && %runner %t connect %t.sock %t.ready
+// XFAIL: isolate
 //
 // A socket that lives on the host — bound by a native process outside the
 // sandbox — is reachable from the guest by its path: connect resolves the
@@ -7,6 +8,10 @@
 // native server binds, announces readiness through a file, accepts one
 // client and answers it; the guest waits for the announcement, connects,
 // and reads the answer.
+//
+// The isolation sandbox fails it: its guest reaches the node through FUSE,
+// and a socket node served that way is a different inode from the one the
+// server listens on, so the connect is refused.
 
 #include <errno.h>
 #include <fcntl.h>

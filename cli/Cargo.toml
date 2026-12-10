@@ -15,6 +15,7 @@ path = "main.rs"
 [dependencies]
 chimera-fs = { path = "../fs" }
 chimera-interpose = { path = "../interpose" }
+chimera-isolate = { path = "../isolate" }
 argh = "0.1.19"
 libc = "0.2"
 mimalloc = "0.1.52"
