@@ -19,3 +19,5 @@ chimera-isolate = { path = "../isolate" }
 argh = "0.1.19"
 libc = "0.2"
 mimalloc = "0.1.52"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"

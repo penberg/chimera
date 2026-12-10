@@ -20,6 +20,8 @@ pub enum Command {
     Mount(MountCmd),
     Version(VersionCmd),
     Fs(FsCmd),
+    Secret(SecretCmd),
+    Identity(IdentityCmd),
 }
 
 /// Mount a filesystem's merged view — the live host with the filesystem's
@@ -124,6 +126,111 @@ pub struct FsPruneCmd {
     pub force: bool,
 }
 
+/// Manage the secrets in the identity store: host paths and environment
+/// variables that a run as an identity sees only if the identity holds them.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "secret")]
+pub struct SecretCmd {
+    #[argh(subcommand)]
+    pub action: SecretAction,
+}
+
+/// `secret` subcommands.
+#[derive(FromArgs)]
+#[argh(subcommand)]
+pub enum SecretAction {
+    List(SecretListCmd),
+    Add(SecretAddCmd),
+    Rm(SecretRmCmd),
+}
+
+/// List the secrets.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "list")]
+pub struct SecretListCmd {}
+
+/// Add a secret: a path, an environment variable, or both.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "add")]
+pub struct SecretAddCmd {
+    /// file or directory that holds the secret, starting with / or ~/
+    #[argh(option)]
+    pub path: Option<String>,
+
+    /// environment variable that holds the secret
+    #[argh(option)]
+    pub env: Option<String>,
+
+    /// name of the secret
+    #[argh(positional)]
+    pub name: String,
+}
+
+/// Remove a secret no identity holds.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "rm")]
+pub struct SecretRmCmd {
+    /// name of the secret
+    #[argh(positional)]
+    pub name: String,
+}
+
+/// Manage the identities in the identity store and the secrets each holds.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "identity")]
+pub struct IdentityCmd {
+    #[argh(subcommand)]
+    pub action: IdentityAction,
+}
+
+/// `identity` subcommands.
+#[derive(FromArgs)]
+#[argh(subcommand)]
+pub enum IdentityAction {
+    List(IdentityListCmd),
+    Add(IdentityAddCmd),
+    Rm(IdentityRmCmd),
+    Show(IdentityShowCmd),
+}
+
+/// List the identities, each under its parent.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "list")]
+pub struct IdentityListCmd {}
+
+/// Add an identity.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "add")]
+pub struct IdentityAddCmd {
+    /// identity this one descends from; it may hold only secrets its parent
+    /// holds
+    #[argh(option)]
+    pub parent: Option<String>,
+
+    /// comma-separated secrets the identity holds (default: none)
+    #[argh(option, default = "String::new()")]
+    pub secrets: String,
+
+    /// name of the identity
+    #[argh(positional)]
+    pub name: String,
+}
+
+/// Remove an identity no other identity descends from.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "rm")]
+pub struct IdentityRmCmd {
+    /// name of the identity
+    #[argh(positional)]
+    pub name: String,
+}
+
+/// Show the identity this sandbox runs as and the secrets it holds. Outside
+/// a run as an identity, print nothing and exit with status 1.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "show")]
+pub struct IdentityShowCmd {}
+
 /// Run a program.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "run")]
@@ -162,6 +269,18 @@ pub struct RunCmd {
     /// leave the shell's default prompt unchanged
     #[argh(switch)]
     pub no_prompt: bool,
+
+    /// run as this identity: the home directory and the shared temporary
+    /// directories are closed except for the paths of the secrets it holds,
+    /// and the environment is cut down to a short list plus the secrets'
+    /// variables
+    #[argh(option, short = 'i')]
+    pub identity: Option<String>,
+
+    /// comma-separated secrets of the identity to keep (default: all it
+    /// holds); `-s ""` keeps none
+    #[argh(option, short = 's')]
+    pub secrets: Option<String>,
 
     /// the program and its arguments (default: a shell). Greedy: option
     /// parsing stops at the program token, so the guest's own flags need no `--`

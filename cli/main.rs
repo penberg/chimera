@@ -1,4 +1,5 @@
 mod cmd;
+mod identity;
 mod opts;
 
 use std::process::ExitCode;
@@ -98,5 +99,7 @@ fn main() -> ExitCode {
         Command::Mount(cmd) => cmd::mount::command(cmd),
         Command::Version(cmd) => cmd::version::command(cmd),
         Command::Fs(cmd) => cmd::fs::command(cmd.action),
+        Command::Secret(cmd) => cmd::secret::command(cmd.action),
+        Command::Identity(cmd) => cmd::identity::command(cmd.action),
     }
 }
