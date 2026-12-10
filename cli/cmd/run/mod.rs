@@ -2,6 +2,8 @@
 //! whose upper layer is the session's change-set, so the run leaves the host
 //! untouched.
 
+mod prompt;
+
 use std::{
     env,
     ffi::OsString,
@@ -16,7 +18,7 @@ use chimera::{Backend, Personality, Sandbox};
 use chimera_fs::{HostFs, MountFlags, Namespace, OverlayFs, Vfs};
 
 use crate::opts::RunCmd;
-use crate::{cmd::prompt, fs};
+use crate::fs;
 
 /// The shell a run with no program starts: the user's own where the host
 /// names one, otherwise the platform's default.
