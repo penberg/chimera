@@ -18,7 +18,8 @@ use chimera_fs::{
     fuse::{Bridge, MountOption, Session},
 };
 
-use crate::{fs, opts::MountCmd};
+use crate::cmd::fs;
+use crate::opts::MountCmd;
 
 /// Entry point for `chimera mount`.
 pub fn command(cmd: MountCmd) -> ExitCode {

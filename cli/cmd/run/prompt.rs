@@ -21,7 +21,7 @@ use std::{
     process,
 };
 
-use crate::fs::{Filesystem, fresh_id};
+use crate::cmd::fs::{Filesystem, fresh_id};
 
 /// How much of a filesystem name the badge shows. A generated id is far
 /// shorter; an attach selector naming a path can be arbitrarily long, and the

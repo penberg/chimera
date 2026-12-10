@@ -1,10 +1,5 @@
-mod fs;
-// A merged view is served over FUSE, which only the Linux kernel offers.
-#[cfg(target_os = "linux")]
-mod mount;
+mod cmd;
 mod opts;
-mod prompt;
-mod run;
 
 use std::process::ExitCode;
 
@@ -98,25 +93,10 @@ fn main() -> ExitCode {
     raise_open_file_limit();
     let opts: Opts = argh::from_env();
     match opts.command {
-        Command::Run(cmd) => run::run(cmd),
+        Command::Run(cmd) => cmd::run::run(cmd),
         #[cfg(target_os = "linux")]
-        Command::Mount(cmd) => mount::command(cmd),
-        Command::Version(_) => version(),
-        Command::Fs(cmd) => fs::command(cmd.action),
+        Command::Mount(cmd) => cmd::mount::command(cmd),
+        Command::Version(cmd) => cmd::version::command(cmd),
+        Command::Fs(cmd) => cmd::fs::command(cmd.action),
     }
-}
-
-fn version() -> ExitCode {
-    println!(
-        "chimera version {} {} {} {}",
-        env!("CARGO_PKG_VERSION"),
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-        if chimera::mpk_enabled() {
-            "mpk"
-        } else {
-            "nompk"
-        }
-    );
-    ExitCode::SUCCESS
 }
