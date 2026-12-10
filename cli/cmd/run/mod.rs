@@ -2,6 +2,7 @@
 //! whose upper layer is the session's change-set, so the run leaves the host
 //! untouched.
 
+mod identity;
 mod prompt;
 
 use std::{
@@ -15,10 +16,12 @@ use std::{
 };
 
 use chimera::{Personality, Sandbox};
-use chimera_fs::{HostFs, MountFlags, Namespace, OverlayFs, Vfs};
+use chimera_fs::{HostFs, MountFlags, Namespace, OverlayFs, Vfs, View};
 
 use crate::cmd::fs;
 use crate::opts::{Backend, RunCmd};
+
+use identity::Policy;
 
 /// The shell a run with no program starts: the user's own where the host
 /// names one, otherwise the platform's default.
@@ -46,6 +49,24 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
             None => Backend::default(),
         },
     };
+    if cmd.secrets.is_some() && cmd.identity.is_none() {
+        eprintln!("chimera: -s keeps secrets of an identity; name the identity with -i");
+        return ExitCode::FAILURE;
+    }
+    if cmd.identity.is_some() && cmd.unsafe_ {
+        eprintln!("chimera: --unsafe writes to the live host, which no identity's view can close");
+        return ExitCode::FAILURE;
+    }
+    let mut policy = match &cmd.identity {
+        Some(name) => match Policy::new(name, cmd.secrets.as_deref()) {
+            Ok(policy) => Some(policy),
+            Err(err) => {
+                eprintln!("chimera: {err}");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => None,
+    };
     // Only a shell Chimera starts on its own gets a badged prompt; a program
     // the user named runs exactly as typed.
     let implicit_shell = cmd.argv.is_empty();
@@ -59,15 +80,15 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     // existing filesystem instead, and `--unsafe` is the refusal to have one
     // at all. The host changes only through `fs apply`. The host root must
     // exist, so its construction cannot fail.
-    let host = Arc::new(HostFs::new("/").expect("host root / is a directory"));
-    let (root, fsys): (Arc<dyn Vfs>, Option<fs::Filesystem>) = if cmd.unsafe_ {
+    let host: Arc<dyn Vfs> = Arc::new(HostFs::new("/").expect("host root / is a directory"));
+    let fsys: Option<fs::Filesystem> = if cmd.unsafe_ {
         // The explicit flags contradict --unsafe; the ambient environment
         // variable is merely inert, like any other env a script exports.
         if cmd.from.is_some() || cmd.resume.is_some() || cmd.rm {
             eprintln!("chimera: --unsafe runs without a filesystem");
             return ExitCode::FAILURE;
         }
-        (host, None)
+        None
     } else {
         if cmd.from.is_some() && cmd.resume.is_some() {
             eprintln!(
@@ -140,22 +161,7 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
                 Path::new(sel).display()
             );
         }
-        match OverlayFs::new(host, &fsys.root) {
-            Ok(overlay) => (Arc::new(overlay), Some(fsys)),
-            Err(err) => {
-                let err = io::Error::from_raw_os_error(err.raw());
-                let hint = if err.kind() == io::ErrorKind::Unsupported {
-                    " (the delta directory needs a filesystem with user xattrs)"
-                } else {
-                    ""
-                };
-                eprintln!(
-                    "chimera: cannot open filesystem {}: {err}{hint}",
-                    fsys.root.display(),
-                );
-                return ExitCode::FAILURE;
-            }
-        }
+        Some(fsys)
     };
     // Badge the shell Chimera started itself, through whichever startup
     // mechanism that shell has. Held for the whole run: dropping the prompt
@@ -186,6 +192,49 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     } else {
         None
     };
+    if let (Some(policy), Some(prompt)) = (&mut policy, &_prompt) {
+        policy.also_open(prompt.dir());
+    }
+    // A run as an identity sees the host through its view, under the
+    // change-set, so that it can still create files where it sees none. A
+    // second view over the change-set hides what an earlier run that held
+    // a secret may have left at its path.
+    let lower = match &policy {
+        Some(p) => Arc::new(View::new(
+            host,
+            p.hidden.clone(),
+            p.closed.clone(),
+            p.open.clone(),
+        )),
+        None => host,
+    };
+    let root: Arc<dyn Vfs> = match &fsys {
+        None => lower,
+        Some(fsys) => match OverlayFs::new(lower, &fsys.root) {
+            Ok(overlay) => Arc::new(overlay),
+            Err(err) => {
+                let err = io::Error::from_raw_os_error(err.raw());
+                let hint = if err.kind() == io::ErrorKind::Unsupported {
+                    " (the delta directory needs a filesystem with user xattrs)"
+                } else {
+                    ""
+                };
+                eprintln!(
+                    "chimera: cannot open filesystem {}: {err}{hint}",
+                    fsys.root.display(),
+                );
+                return ExitCode::FAILURE;
+            }
+        },
+    };
+    let root = match &policy {
+        Some(p) => Arc::new(View::new(root, p.hidden.clone(), Vec::new(), Vec::new())),
+        None => root,
+    };
+    let envs = match &policy {
+        Some(policy) => Some(policy.environment(zdotdir.as_deref())),
+        None => zdotdir.as_deref().map(zdotdir_env),
+    };
     let (program, args) = cmd.argv.split_first().expect("argv names a program");
     let program = Path::new(program);
     // Resolve a bare name through `PATH` with existence judged in the same
@@ -203,11 +252,9 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
         }
     };
     let result = match backend {
-        Backend::Interpose(backend) => {
-            interpose(&cmd, backend, &program, args, root, zdotdir.as_deref())
-        }
+        Backend::Interpose(backend) => interpose(&cmd, backend, &program, args, root, envs),
         #[cfg(target_os = "linux")]
-        Backend::Isolate => isolate(&program, args, root, zdotdir.as_deref()),
+        Backend::Isolate => isolate(&program, args, root, envs),
         #[cfg(not(target_os = "linux"))]
         Backend::Isolate => unreachable!("`isolate` is refused off Linux"),
     };
@@ -231,14 +278,14 @@ fn interpose(
     program: &Path,
     args: &[String],
     root: Arc<dyn Vfs>,
-    zdotdir: Option<&Path>,
+    envs: Option<Vec<(OsString, OsString)>>,
 ) -> Result<i32, String> {
     let mut sandbox = Sandbox::new(program).map_err(|e| e.to_string())?;
     if let Some(mib) = cmd.code_cache_size {
         sandbox.code_cache_size(mib.saturating_mul(1024 * 1024));
     }
     sandbox.backend(backend);
-    for (key, value) in zdotdir.map(zdotdir_env).into_iter().flatten() {
+    for (key, value) in envs.into_iter().flatten() {
         sandbox.env(key, value);
     }
     let personality = Personality::new(Namespace::with_root(root, MountFlags::NONE));
@@ -266,10 +313,10 @@ fn isolate(
     program: &Path,
     args: &[String],
     root: Arc<dyn Vfs>,
-    zdotdir: Option<&Path>,
+    envs: Option<Vec<(OsString, OsString)>>,
 ) -> Result<i32, String> {
     let mut sandbox = chimera_isolate::Sandbox::new(program, root);
-    for (key, value) in zdotdir.map(zdotdir_env).into_iter().flatten() {
+    for (key, value) in envs.into_iter().flatten() {
         sandbox.env(key, value);
     }
     sandbox.args(args);

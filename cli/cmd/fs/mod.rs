@@ -29,7 +29,7 @@ pub use session::{Filesystem, attach, branch, create, resume, scheme};
 
 /// Where filesystems live: `$XDG_STATE_HOME/chimera/fs`, defaulting
 /// to `~/.local/state`.
-fn filesystems_dir() -> PathBuf {
+pub fn filesystems_dir() -> PathBuf {
     let state = match env::var_os("XDG_STATE_HOME") {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
         _ => match env::var_os("HOME") {

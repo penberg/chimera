@@ -1125,9 +1125,22 @@ impl Personality {
     /// only in an overlay's delta, and the host kernel then serves the
     /// backing path.
     fn forward_at_host_path(&self, call: &mut SystemCall, index: usize, follow: bool) {
+        self.forward_at_host_path_from(call, libc::AT_FDCWD, index, follow);
+    }
+
+    /// [`Personality::forward_at_host_path`] for a path relative to `dirfd`.
+    /// The host path is absolute, so the kernel ignores the directory
+    /// descriptor it is passed with.
+    fn forward_at_host_path_from(
+        &self,
+        call: &mut SystemCall,
+        dirfd: i32,
+        index: usize,
+        follow: bool,
+    ) {
         let host = (|| -> Result<CString, Errno> {
             let raw = unsafe { read_cstr(call.args[index]) };
-            let abs = self.abs_path(libc::AT_FDCWD, &raw)?;
+            let abs = self.abs_path(dirfd, &raw)?;
             let r = self.ns.resolve(&abs, follow)?;
             let host = r.fs.host_path(&r.rel).ok_or(Errno::ENOENT)?;
             CString::new(host.as_os_str().as_bytes()).map_err(|_| Errno::EINVAL)

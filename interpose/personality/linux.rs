@@ -394,6 +394,26 @@ impl SystemCalls for Personality {
                 }
                 return;
             }
+            // Watches and handles name a file by path, so the path must
+            // resolve through the namespace like any other: the kernel then
+            // watches, or hands out a handle to, the file the guest sees.
+            libc::SYS_inotify_add_watch => {
+                let follow = a[2] as u32 & libc::IN_DONT_FOLLOW == 0;
+                self.forward_at_host_path(call, 1, follow);
+                return;
+            }
+            libc::SYS_name_to_handle_at => {
+                let flags = a[4] as i32;
+                // An empty path with AT_EMPTY_PATH names the descriptor,
+                // which is a kernel alias of its backing file already.
+                if flags & libc::AT_EMPTY_PATH != 0 && unsafe { read_cstr(a[1]) }.is_empty() {
+                    call.set_result(host_syscall(call));
+                } else {
+                    let follow = flags & libc::AT_SYMLINK_FOLLOW != 0;
+                    self.forward_at_host_path_from(call, a[0] as i32, 1, follow);
+                }
+                return;
+            }
             libc::SYS_listxattr | libc::SYS_llistxattr => {
                 self.forward_at_host_path(call, 0, nr == libc::SYS_listxattr);
                 let result = call.result().expect("a forwarded call has a result");
