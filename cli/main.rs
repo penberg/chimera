@@ -1,8 +1,5 @@
 mod cmd;
 mod fs;
-// A merged view is served over FUSE, which only the Linux kernel offers.
-#[cfg(target_os = "linux")]
-mod mount;
 mod opts;
 
 use std::process::ExitCode;
@@ -99,7 +96,7 @@ fn main() -> ExitCode {
     match opts.command {
         Command::Run(cmd) => cmd::run::run(cmd),
         #[cfg(target_os = "linux")]
-        Command::Mount(cmd) => mount::command(cmd),
+        Command::Mount(cmd) => cmd::mount::command(cmd),
         Command::Version(_) => version(),
         Command::Fs(cmd) => fs::command(cmd.action),
     }

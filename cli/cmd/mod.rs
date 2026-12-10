@@ -3,3 +3,6 @@
 
 pub mod prompt;
 pub mod run;
+// A merged view is served over FUSE, which only the Linux kernel offers.
+#[cfg(target_os = "linux")]
+pub mod mount;
