@@ -14,11 +14,11 @@ use std::{
     sync::Arc,
 };
 
-use chimera::{Backend, Personality, Sandbox};
+use chimera::{Personality, Sandbox};
 use chimera_fs::{HostFs, MountFlags, Namespace, OverlayFs, Vfs};
 
 use crate::cmd::fs;
-use crate::opts::RunCmd;
+use crate::opts::{Backend, RunCmd};
 
 /// The shell a run with no program starts: the user's own where the host
 /// names one, otherwise the platform's default.
@@ -202,44 +202,82 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut sandbox = match Sandbox::new(&program) {
-        Ok(sandbox) => sandbox,
-        Err(err) => {
-            eprintln!("chimera: {err}");
-            if let Some(fsys) = fsys {
-                fsys.finish(cmd.rm);
-            }
-            return ExitCode::FAILURE;
+    let result = match backend {
+        Backend::Interpose(backend) => {
+            interpose(&cmd, backend, &program, args, root, zdotdir.as_deref())
         }
+        #[cfg(target_os = "linux")]
+        Backend::Isolate => isolate(&program, args, root, zdotdir.as_deref()),
+        #[cfg(not(target_os = "linux"))]
+        Backend::Isolate => unreachable!("`isolate` is refused off Linux"),
     };
-    if let Some(mib) = cmd.code_cache_size {
-        sandbox.code_cache_size(mib.saturating_mul(1024 * 1024));
-    }
-    sandbox.backend(backend);
-    // zsh finds its startup files where `$ZDOTDIR` points. `Sandbox::env`
-    // replaces inheritance, so the host environment is replayed around it.
-    if let Some(dir) = &zdotdir {
-        for (key, value) in env::vars_os() {
-            if key != "ZDOTDIR" {
-                sandbox.env(key, value);
-            }
-        }
-        sandbox.env("ZDOTDIR", dir);
-    }
-
-    let personality = Personality::new(Namespace::with_root(root, MountFlags::NONE));
-    sandbox.system_calls(personality);
-
-    let result = sandbox.args(args).run();
     if let Some(fsys) = fsys {
         fsys.finish(cmd.rm);
     }
     match result {
-        Ok(status) => ExitCode::from(status.code() as u8),
+        Ok(code) => ExitCode::from(code as u8),
         Err(err) => {
             eprintln!("chimera: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Run the guest in the interposition sandbox, its file syscalls served
+/// from `root` by the Personality.
+fn interpose(
+    cmd: &RunCmd,
+    backend: chimera::Backend,
+    program: &Path,
+    args: &[String],
+    root: Arc<dyn Vfs>,
+    zdotdir: Option<&Path>,
+) -> Result<i32, String> {
+    let mut sandbox = Sandbox::new(program).map_err(|e| e.to_string())?;
+    if let Some(mib) = cmd.code_cache_size {
+        sandbox.code_cache_size(mib.saturating_mul(1024 * 1024));
+    }
+    sandbox.backend(backend);
+    for (key, value) in zdotdir.map(zdotdir_env).into_iter().flatten() {
+        sandbox.env(key, value);
+    }
+    let personality = Personality::new(Namespace::with_root(root, MountFlags::NONE));
+    sandbox.system_calls(personality);
+    sandbox
+        .args(args)
+        .run()
+        .map(|status| status.code())
+        .map_err(|e| e.to_string())
+}
+
+/// The guest environment that points zsh at its startup files in `dir`. A
+/// sandbox's `env` replaces inheritance, so the host environment is replayed
+/// around `$ZDOTDIR`.
+fn zdotdir_env(dir: &Path) -> Vec<(OsString, OsString)> {
+    env::vars_os()
+        .filter(|(key, _)| key != "ZDOTDIR")
+        .chain([("ZDOTDIR".into(), dir.into())])
+        .collect()
+}
+
+/// Run the guest in the isolation sandbox, with `root` served as its `/`.
+#[cfg(target_os = "linux")]
+fn isolate(
+    program: &Path,
+    args: &[String],
+    root: Arc<dyn Vfs>,
+    zdotdir: Option<&Path>,
+) -> Result<i32, String> {
+    let mut sandbox = chimera_isolate::Sandbox::new(program, root);
+    for (key, value) in zdotdir.map(zdotdir_env).into_iter().flatten() {
+        sandbox.env(key, value);
+    }
+    sandbox.args(args);
+    // The process that served the sandbox returns here too, after the
+    // guest's last process; its status goes nowhere.
+    match sandbox.run().map_err(|e| e.to_string())? {
+        chimera_isolate::Exit::Guest(code) => Ok(code),
+        chimera_isolate::Exit::Served => Ok(0),
     }
 }
 

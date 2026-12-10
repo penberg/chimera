@@ -1,7 +1,6 @@
 //! Command-line option parsing for the `chimera` program.
 
 use argh::FromArgs;
-use chimera::Backend;
 
 /// Run a command in zero-setup sandbox.
 #[derive(FromArgs)]
@@ -133,9 +132,11 @@ pub struct RunCmd {
     #[argh(option)]
     pub code_cache_size: Option<usize>,
 
-    /// how to execute guest code: `dbt` (the default) translates it and
+    /// how to sandbox the guest: `dbt` (the default) translates its code and
     /// confines control flow; `sud` runs it natively and traps only its
-    /// system calls, with Linux's syscall user dispatch (env: CHIMERA_BACKEND)
+    /// system calls, with Linux's syscall user dispatch; `isolate` runs it
+    /// natively in Linux namespaces with its root served over FUSE, and traps
+    /// nothing (env: CHIMERA_BACKEND)
     #[argh(option, from_str_fn(parse_backend))]
     pub backend: Option<Backend>,
 
@@ -174,13 +175,29 @@ pub struct RunCmd {
 #[argh(subcommand, name = "version")]
 pub struct VersionCmd {}
 
+/// The sandbox a run uses: the interposition sandbox with one of its
+/// execution backends, or the isolation sandbox.
+#[derive(Clone, Copy, Debug)]
+pub enum Backend {
+    Interpose(chimera::Backend),
+    Isolate,
+}
+
+impl Default for Backend {
+    fn default() -> Self {
+        Backend::Interpose(chimera::Backend::default())
+    }
+}
+
 /// Parse a `--backend` or `CHIMERA_BACKEND` value.
 pub fn parse_backend(value: &str) -> Result<Backend, String> {
     match value {
-        "dbt" => Ok(Backend::Translator),
-        "sud" => Ok(Backend::SyscallUserDispatch),
+        "dbt" => Ok(Backend::Interpose(chimera::Backend::Translator)),
+        "sud" => Ok(Backend::Interpose(chimera::Backend::SyscallUserDispatch)),
+        "isolate" if cfg!(target_os = "linux") => Ok(Backend::Isolate),
+        "isolate" => Err("the `isolate` backend needs Linux".into()),
         _ => Err(format!(
-            "unknown backend `{value}`: expected `dbt` or `sud`"
+            "unknown backend `{value}`: expected `dbt`, `sud` or `isolate`"
         )),
     }
 }
