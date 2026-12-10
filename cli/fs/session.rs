@@ -73,7 +73,7 @@ pub fn create(command: &str) -> io::Result<Filesystem> {
 }
 
 /// Resume a filesystem named by a path: `selector` is the change-set
-/// directory itself, created on first use — how `--in <path>` (and
+/// directory itself, created on first use — how `--resume <path>` (and
 /// `CHIMERA_FS`, its environment default) pins one change-set across
 /// invocations; the conformance suite works this way. A path names raw
 /// state, the caller's to manage.
@@ -231,7 +231,7 @@ impl Filesystem {
             ""
         };
         let msg = format!(
-            "chimera: filesystem kept{no_changes}; continue with:\n  chimera run --in {}\n",
+            "chimera: filesystem kept{no_changes}; continue with:\n  chimera run --resume {}\n",
             self.id,
         );
         let _ = unsafe {

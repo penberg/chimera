@@ -147,10 +147,10 @@ pub struct RunCmd {
 
     /// resume an existing filesystem — an id or a path, never `host` — so
     /// the run's changes accumulate into it (env: CHIMERA_FS)
-    #[argh(option, long = "in")]
-    pub in_: Option<String>,
+    #[argh(option)]
+    pub resume: Option<String>,
 
-    /// discard the branch on exit instead of keeping it; refused with --in
+    /// discard the branch on exit instead of keeping it; refused with --resume
     #[argh(switch)]
     pub rm: bool,
 

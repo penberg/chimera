@@ -68,7 +68,7 @@ fn mount(cmd: &MountCmd) -> io::Result<()> {
             ),
         ));
     }
-    // The selector reads as `--in` does: an id names a kept filesystem, a
+    // The selector reads as `--resume` does: an id names a kept filesystem, a
     // path names a change-set directory, created on first use. The session
     // share keeps `fs rm`/`fs prune` from deleting the tree while mounted.
     let fsys = if cmd.filesystem.contains('/') {

@@ -81,7 +81,7 @@ they went:
 ```console
 [9f21c07a] ~ $ exit
 chimera: filesystem kept; continue with:
-  chimera run --in 9f21c07a
+  chimera run --resume 9f21c07a
 $ cat /etc/hello
 cat: /etc/hello: No such file or directory
 $ which perl
@@ -103,11 +103,11 @@ D /usr/bin/perl
 
 ### 4. Go back in
 
-`--in` resumes the same filesystem — same id, no copy — and the session
+`--resume` resumes the same filesystem — same id, no copy — and the session
 picks up exactly where it left off:
 
 ```console
-$ chimera run --in 9f21c07a
+$ chimera run --resume 9f21c07a
 [9f21c07a] ~ $ cat /etc/hello
 hello from the sandbox
 ```
@@ -153,7 +153,7 @@ one of them:
 - **Branch it** (`--from`) — start a *new* filesystem whose changes stack on
   top of the named one. The named filesystem is not modified. This is the
   default, and with no `--from` the thing branched is the host.
-- **Resume it** (`--in`) — pick up an existing filesystem where it left off,
+- **Resume it** (`--resume`) — pick up an existing filesystem where it left off,
   so the run's changes accumulate into it. The named filesystem is modified.
 
 Those two verbs applied to the host and to a kept filesystem cover the whole
@@ -162,12 +162,12 @@ surface:
 |  | `host` | a filesystem id |
 | --- | --- | --- |
 | **`--from X`** — branch X; X untouched | new change-set over the live host (the default) | new change-set over that one |
-| **`--in X`** — resume X; X modified | mutates the live host — spelled `--unsafe` | resume that change-set |
+| **`--resume X`** — resume X; X modified | mutates the live host — spelled `--unsafe` | resume that change-set |
 
 The bottom-left cell is the only way host state changes without an explicit
 adopt step, and because a slip there costs you the machine, Chimera does not
-accept `--in host`. That cell has one spelling, `--unsafe`, and `--unsafe`
-means exactly `--in host`: no change-set, no sandbox for the filesystem, the
+accept `--resume host`. That cell has one spelling, `--unsafe`, and `--unsafe`
+means exactly `--resume host`: no change-set, no sandbox for the filesystem, the
 guest writing straight through to the real tree.
 
 The other door onto host state is `chimera fs apply`, which copies a reviewed
@@ -184,17 +184,17 @@ thing that discards, and you have to ask for it.
 ### Naming filesystems
 
 How a filesystem is named is independent of what you do with it. A *locator*
-names one; the verb — `--from` or `--in` — decides whether it is branched or
+names one; the verb — `--from` or `--resume` — decides whether it is branched or
 resumed. Three forms exist today:
 
 | Locator | Names | Notes |
 | --- | --- | --- |
-| `host` | The live host tree | Only ever a branch point: `--from host` is the default spelled out, `--in host` is refused — that operation is `--unsafe`. |
+| `host` | The live host tree | Only ever a branch point: `--from host` is the default spelled out, `--resume host` is refused — that operation is `--unsafe`. |
 | An id | A kept filesystem | 8 hex characters — what `fs list` prints and what the kept notice hands you. The normal currency. |
-| A path | A change-set directory, directly | Anything containing `/`. `--in` creates it on first use. Raw state, yours to manage — see [Pin a filesystem in scripts](#pin-a-filesystem-in-scripts). |
+| A path | A change-set directory, directly | Anything containing `/`. `--resume` creates it on first use. Raw state, yours to manage — see [Pin a filesystem in scripts](#pin-a-filesystem-in-scripts). |
 
 `--from` accepts all three, and every `fs` subcommand accepts an id or a
-path. `--in` accepts only what can be written to: an id or a path, never
+path. `--resume` accepts only what can be written to: an id or a path, never
 `host`.
 
 Locators of the form `<word>:...` are reserved for filesystems that do not
@@ -202,7 +202,7 @@ live on this machine — a container image, a remote change-set. A leading
 scheme is recognized before anything else, so adding them later cannot change
 how a path or an id is read. Such a source may well be immutable, as a
 container image is: it can be branched with `--from` and never resumed with
-`--in`. A path whose first component contains a colon needs a leading `./` to
+`--resume`. A path whose first component contains a colon needs a leading `./` to
 be read as a path.
 
 ## How to
@@ -229,7 +229,7 @@ you back into it:
 ```console
 $ chimera run touch /etc/hello
 chimera: filesystem kept; continue with:
-  chimera run --in 51fad6cd
+  chimera run --resume 51fad6cd
 ```
 
 When the run changed nothing the notice says so, and the id is still yours to
@@ -237,7 +237,7 @@ return to:
 
 ```
 chimera: filesystem kept (no changes); continue with:
-  chimera run --in 51fad6cd
+  chimera run --resume 51fad6cd
 ```
 
 For a run you know you do not care about, add `--rm`: it branches the host,
@@ -257,14 +257,14 @@ prompt alone.
 
 ### Resume a session
 
-`--in` resumes a kept filesystem: same id, no copy, changes accumulating into
+`--resume` resumes a kept filesystem: same id, no copy, changes accumulating into
 it. A session you return to ten times is still one filesystem, not ten.
 
 ```console
-$ chimera run --in 51fad6cd
+$ chimera run --resume 51fad6cd
 ```
 
-The `CHIMERA_FS` environment variable supplies a default for `--in`, which is
+The `CHIMERA_FS` environment variable supplies a default for `--resume`, which is
 how you make every command in a shell — or every command an agent issues —
 accumulate into one filesystem without threading an id through. Because an
 inherited filesystem silently changes both what the guest sees and what it
@@ -273,12 +273,12 @@ modifies, a run that takes one from the environment announces it:
 ```console
 $ export CHIMERA_FS=51fad6cd
 $ chimera run make install
-chimera: --in 51fad6cd (CHIMERA_FS)
+chimera: --resume 51fad6cd (CHIMERA_FS)
 ```
 
 ### Experiment without risk
 
-Use `--from` instead of `--in` when you want to build on a filesystem without
+Use `--from` instead of `--resume` when you want to build on a filesystem without
 risking it: the run starts a fresh change-set seeded from the named one and
 leaves the original exactly as it was, so an experiment that goes wrong costs
 you only the branch.
@@ -296,7 +296,7 @@ To fork without running anything, `chimera fs branch` prints the new id, so
 composition scripts cleanly:
 
 ```console
-$ chimera run --in $(chimera fs branch 51fad6cd)
+$ chimera run --resume $(chimera fs branch 51fad6cd)
 ```
 
 ### Review and adopt changes
@@ -363,15 +363,15 @@ $ chimera run ./configure
 $ chimera run make
 ```
 
-What a path names is raw state, yours to manage: `--in` creates the directory
+What a path names is raw state, yours to manage: `--resume` creates the directory
 on first use, and unlike an id nothing stops you from removing it out from
 under a running session.
 
 ### Run without a sandbox
 
 `--unsafe` runs with no filesystem at all; the guest mutates the live host,
-exactly as if Chimera were not there. It contradicts `--from`, `--in`, and
-`--rm`, and it is the only spelling of that operation — `--in host` is
+exactly as if Chimera were not there. It contradicts `--from`, `--resume`, and
+`--rm`, and it is the only spelling of that operation — `--resume host` is
 refused and points here. The implicit shell's prompt badge reads `unsafe` so
 the one shell that can cost you the machine is the one that looks different.
 
@@ -413,15 +413,15 @@ Options are spelled `--name value`, not `--name=value`.
 | Option | Default | Description |
 | --- | --- | --- |
 | `--from`, `-f` `<filesystem>` | `host` | Branch point: `host`, a kept filesystem's id, or a path to a change-set directory. The named filesystem is left exactly as it was. |
-| `--in <filesystem>` | | Resume an existing filesystem: an id or a path, never `host`. Changes accumulate into it rather than into a new one. Defaults from `CHIMERA_FS`. |
-| `--rm` | | Discard the new filesystem when the run exits. Only meaningful when branching; refused with `--in`, where it would destroy a filesystem you had deliberately kept. |
-| `--unsafe` | | No filesystem at all; the guest mutates the live host. Contradicts `--from`, `--in`, and `--rm`. |
+| `--resume <filesystem>` | | Resume an existing filesystem: an id or a path, never `host`. Changes accumulate into it rather than into a new one. Defaults from `CHIMERA_FS`. |
+| `--rm` | | Discard the new filesystem when the run exits. Only meaningful when branching; refused with `--resume`, where it would destroy a filesystem you had deliberately kept. |
+| `--unsafe` | | No filesystem at all; the guest mutates the live host. Contradicts `--from`, `--resume`, and `--rm`. |
 | `--no-prompt` | | Leave the started shell's prompt alone instead of badging it. |
 | `--code-cache-size <MiB>` | 256 | Capacity of the translated-code cache. |
 
 `run` exits with the guest's exit status. On exit, a run that branched prints
-the kept notice naming its filesystem; a run given `--in` from the
-environment announces `chimera: --in <fs> (CHIMERA_FS)` at startup. The badge
+the kept notice naming its filesystem; a run given `--resume` from the
+environment announces `chimera: --resume <fs> (CHIMERA_FS)` at startup. The badge
 falls back to a plain `[id]` prefix when `TERM` is `dumb` or `NO_COLOR` is
 set.
 
@@ -461,10 +461,10 @@ rather than repeats, anything the host has since overruled.
 #### `chimera fs branch <src>`
 
 Fork a filesystem without running anything; prints the new id on stdout, so
-`chimera run --in $(chimera fs branch 51fad6cd)` scripts cleanly. The copy is
+`chimera run --resume $(chimera fs branch 51fad6cd)` scripts cleanly. The copy is
 exact — a branch diffs and applies precisely as its source would have — and
 because it is a copy rather than a reference, later resuming the source with
-`--in` cannot disturb anything already branched from it. Branch from a
+`--resume` cannot disturb anything already branched from it. Branch from a
 quiesced source: a live session still writing into it can tear the snapshot.
 
 #### `chimera fs rm <filesystem>...`
@@ -488,7 +488,7 @@ The view is what a run resuming the filesystem would see: the live host
 below, the change-set above. Writes through the mount land in the
 change-set, so `fs diff` reports them and `fs apply` adopts them like any
 other change; `--read-only` refuses writes at the mount. The filesystem is
-named as `--in` names one — an id names a kept filesystem, a path names a
+named as `--resume` names one — an id names a kept filesystem, a path names a
 change-set directory, created on first use — and the mountpoint must be an
 existing directory.
 
@@ -522,7 +522,7 @@ cache (`mpk` or `nompk`).
 
 | Variable | Effect |
 | --- | --- |
-| `CHIMERA_FS` | Default for `--in`. A run that takes it announces `chimera: --in <fs> (CHIMERA_FS)` on stderr. Inert under `--unsafe`. |
+| `CHIMERA_FS` | Default for `--resume`. A run that takes it announces `chimera: --resume <fs> (CHIMERA_FS)` on stderr. Inert under `--unsafe`. |
 | `XDG_STATE_HOME` | Overrides where kept filesystems live (see [Files](#files)). |
 
 ### Exit status
