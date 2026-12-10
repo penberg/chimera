@@ -49,13 +49,17 @@ impl Translator {
 
 impl Vcpu for Translator {
     fn attach(&mut self, state: &mut ThreadState) -> Result<(), Error> {
+        let mut addr_space = self.process.addr_space.lock().unwrap();
+        // Runtime code expects cache writes allowed, but the code-cache key's
+        // rights live in the thread's PKRU, and a thread can arrive with them
+        // revoked: the key outlives the cache that allocated it, and the
+        // kernel resets PKRU to its default, which denies every key but 0,
+        // on each sigreturn without FP state, as every syscall-user-dispatch
+        // exit is.
+        addr_space.code_allow_writes();
         // Emit (once per cache) the shared inline indirect-branch lookup routine
         // and record its address so translated indirect branches can reach it.
-        state.ib_lookup = self
-            .process
-            .addr_space
-            .lock()
-            .unwrap()
+        state.ib_lookup = addr_space
             .code
             .ensure_ib_lookup(exit_block as *const () as usize as u64)?;
         Ok(())
