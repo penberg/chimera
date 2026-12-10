@@ -2,6 +2,7 @@
 //! its code, `main` stays a thin dispatcher, and options live in `opts.rs`.
 
 pub mod run;
+pub mod fs;
 // A merged view is served over FUSE, which only the Linux kernel offers.
 #[cfg(target_os = "linux")]
 pub mod mount;

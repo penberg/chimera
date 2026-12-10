@@ -1,5 +1,4 @@
 mod cmd;
-mod fs;
 mod opts;
 
 use std::process::ExitCode;
@@ -98,7 +97,7 @@ fn main() -> ExitCode {
         #[cfg(target_os = "linux")]
         Command::Mount(cmd) => cmd::mount::command(cmd),
         Command::Version(_) => version(),
-        Command::Fs(cmd) => fs::command(cmd.action),
+        Command::Fs(cmd) => cmd::fs::command(cmd.action),
     }
 }
 
