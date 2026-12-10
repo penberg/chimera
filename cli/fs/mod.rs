@@ -1,7 +1,7 @@
 //! Filesystem lifecycle for `chimera run`.
 //!
 //! A filesystem is the persistent unit of a sandbox's changes: the delta
-//! directory (`data/` + `tmp/`, the format `chimera-runtime` owns) plus an
+//! directory (`data/` + `tmp/`, the format `chimera-fs` owns) plus an
 //! identity and a small provenance file. A session is one `chimera run`
 //! working in a filesystem; sessions come and go, the filesystem is what they
 //! leave behind. Every run works in a filesystem under one of two verbs:

@@ -1,6 +1,8 @@
-# chimera-runtime
+# chimera-interpose
 
-The same-ISA dynamic binary translation runtime that powers Chimera.
+Chimera's interposition sandbox: the runtime that stands between a
+program and the kernel and sees every system call it makes, by same-ISA
+dynamic binary translation or syscall user dispatch.
 This crate is the library; the `chimera` command-line tool in the
 sibling [`cli/`](../cli) crate is one consumer of it.
 
