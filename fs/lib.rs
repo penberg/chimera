@@ -4,14 +4,16 @@
 //! the on-disk delta format it writes.
 //!
 //! Nothing here knows how a program reaches the filesystem. A front end turns
-//! its requests into `Vfs` calls: the runtime's `Personality` for a guest's
-//! system calls, and the `chimera mount` bridge for the kernel's FUSE
-//! requests. What differs per host — how a directory is confined, how an
+//! its requests into `Vfs` calls: the interposition sandbox's `Personality`
+//! for a guest's system calls, and the [`fuse`] bridge, on Linux, for the
+//! kernel's FUSE requests. What differs per host — how a directory is confined, how an
 //! xattr is spelled, how an atomic rename is requested — lives behind two
 //! seams under `sys/`: `hostfs`, the passthrough filesystem, and `fsops`, the
 //! handful of primitives the delta format needs.
 
 mod delta;
+#[cfg(target_os = "linux")]
+pub mod fuse;
 mod namespace;
 mod overlayfs;
 mod sys;

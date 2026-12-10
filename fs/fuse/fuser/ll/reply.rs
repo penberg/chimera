@@ -518,7 +518,7 @@ mod test {
 
     use super::super::test::ioslice_to_vec;
     use super::*;
-    use crate::fuser::FileAttr;
+    use crate::fuse::fuser::FileAttr;
 
     #[test]
     fn reply_empty() {

@@ -1,8 +1,6 @@
 mod fs;
 // A merged view is served over FUSE, which only the Linux kernel offers.
 #[cfg(target_os = "linux")]
-mod fuser;
-#[cfg(target_os = "linux")]
 mod mount;
 mod opts;
 mod prompt;

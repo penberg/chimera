@@ -60,10 +60,7 @@ dependencies = [
  "chimera-fs",
  "chimera-interpose",
  "libc",
- "log",
  "mimalloc",
- "smallvec",
- "zerocopy",
 ]
 
 [[package]]
@@ -71,6 +68,9 @@ name = "chimera-fs"
 version = "0.0.1"
 dependencies = [
  "libc",
+ "log",
+ "smallvec",
+ "zerocopy",
 ]
 
 [[package]]
