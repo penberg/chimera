@@ -245,11 +245,14 @@ def main() -> int:
     # offers `chimera` and `<host>-chimera`: "expected to fail" is usually a
     # property of the translator on one host rather than of the host itself,
     # and a native run of the same test has no translator and would report a
-    # stale `XFAIL` as an `XPASS`.
+    # stale `XFAIL` as an `XPASS`. The backend the run uses (`dbt`, `sud`)
+    # is offered too, for a failure only one of them has.
     failing = set(satisfied)
     if args.runner:
         host = "darwin" if "darwin" in satisfied else "linux"
         failing |= {"chimera", f"{host}-chimera"}
+        if backend := os.environ.get("CHIMERA_BACKEND"):
+            failing.add(backend)
 
     roots = args.paths if args.paths else [TEST_ROOT]
     tests: list[Path] = []
