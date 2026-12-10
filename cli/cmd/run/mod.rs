@@ -202,45 +202,54 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut sandbox = match Sandbox::new(&program) {
-        Ok(sandbox) => sandbox,
-        Err(err) => {
-            eprintln!("chimera: {err}");
-            if let Some(fsys) = fsys {
-                fsys.finish(cmd.rm);
-            }
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Some(mib) = cmd.code_cache_size {
-        sandbox.code_cache_size(mib.saturating_mul(1024 * 1024));
-    }
-    sandbox.backend(backend);
-    // zsh finds its startup files where `$ZDOTDIR` points. `Sandbox::env`
-    // replaces inheritance, so the host environment is replayed around it.
-    if let Some(dir) = &zdotdir {
-        for (key, value) in env::vars_os() {
-            if key != "ZDOTDIR" {
-                sandbox.env(key, value);
-            }
-        }
-        sandbox.env("ZDOTDIR", dir);
-    }
-
-    let personality = Personality::new(Namespace::with_root(root, MountFlags::NONE));
-    sandbox.system_calls(personality);
-
-    let result = sandbox.args(args).run();
+    let result = interpose(&cmd, backend, &program, args, root, zdotdir.as_deref());
     if let Some(fsys) = fsys {
         fsys.finish(cmd.rm);
     }
     match result {
-        Ok(status) => ExitCode::from(status.code() as u8),
+        Ok(code) => ExitCode::from(code as u8),
         Err(err) => {
             eprintln!("chimera: {err}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Run the guest in the interposition sandbox, its file syscalls served
+/// from `root` by the Personality.
+fn interpose(
+    cmd: &RunCmd,
+    backend: Backend,
+    program: &Path,
+    args: &[String],
+    root: Arc<dyn Vfs>,
+    zdotdir: Option<&Path>,
+) -> Result<i32, String> {
+    let mut sandbox = Sandbox::new(program).map_err(|e| e.to_string())?;
+    if let Some(mib) = cmd.code_cache_size {
+        sandbox.code_cache_size(mib.saturating_mul(1024 * 1024));
+    }
+    sandbox.backend(backend);
+    for (key, value) in zdotdir.map(zdotdir_env).into_iter().flatten() {
+        sandbox.env(key, value);
+    }
+    let personality = Personality::new(Namespace::with_root(root, MountFlags::NONE));
+    sandbox.system_calls(personality);
+    sandbox
+        .args(args)
+        .run()
+        .map(|status| status.code())
+        .map_err(|e| e.to_string())
+}
+
+/// The guest environment that points zsh at its startup files in `dir`. A
+/// sandbox's `env` replaces inheritance, so the host environment is replayed
+/// around `$ZDOTDIR`.
+fn zdotdir_env(dir: &Path) -> Vec<(OsString, OsString)> {
+    env::vars_os()
+        .filter(|(key, _)| key != "ZDOTDIR")
+        .chain([("ZDOTDIR".into(), dir.into())])
+        .collect()
 }
 
 /// The command line a filesystem's provenance records.
