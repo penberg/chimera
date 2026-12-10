@@ -23,17 +23,8 @@ pub use darwin::syscall::{host_syscall, write_syscall_result};
 #[cfg(target_os = "macos")]
 pub use darwin::policy;
 
-pub mod fs;
 pub mod mmap;
 pub mod shebang;
-
-#[cfg(target_os = "macos")]
-pub use darwin::{fsops, hostfs};
-/// The host's passthrough filesystem and the host primitives the delta
-/// format is written against, re-exported host-neutrally so the shared
-/// filesystem layer names `sys::hostfs` and `sys::fsops`.
-#[cfg(target_os = "linux")]
-pub use linux::{fsops, hostfs};
 
 /// The host program loader and its parsed-image type, the guest signal engine,
 /// and the synchronous fault handler — re-exported host-neutrally so the

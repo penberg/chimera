@@ -13,6 +13,7 @@ name = "chimera"
 path = "lib.rs"
 
 [dependencies]
+chimera-fs = { path = "../fs" }
 libc = "0.2.186"
 thiserror = "2"
 

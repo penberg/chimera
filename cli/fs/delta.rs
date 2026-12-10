@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use chimera::delta::{
+use chimera_fs::{
     Origin, copy_path_xattrs, is_applied, is_opaque, is_whiteout, mark_applied, origin,
     record_origin, replayable_xattr,
 };
@@ -98,7 +98,7 @@ fn kind_against_host(guest: &Path) -> Kind {
     }
 }
 
-fn errno_to_io(e: chimera::Errno) -> io::Error {
+fn errno_to_io(e: chimera_fs::Errno) -> io::Error {
     io::Error::from_raw_os_error(e.raw())
 }
 

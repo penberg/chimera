@@ -12,7 +12,8 @@ use std::{
     sync::Arc,
 };
 
-use chimera::{Backend, HostFs, MountFlags, Namespace, OverlayFs, Personality, Sandbox, Vfs};
+use chimera::{Backend, Personality, Sandbox};
+use chimera_fs::{HostFs, MountFlags, Namespace, OverlayFs, Vfs};
 
 use crate::opts::RunCmd;
 use crate::{fs, prompt};

@@ -1,0 +1,15 @@
+[package]
+name = "chimera-fs"
+version = "0.0.1"
+edition = "2024"
+description = "Chimera's copy-on-write filesystem over the live host."
+license = "MIT"
+repository = "https://github.com/penberg/chimera"
+homepage = "https://github.com/penberg/chimera"
+
+[lib]
+name = "chimera_fs"
+path = "lib.rs"
+
+[dependencies]
+libc = "0.2.186"

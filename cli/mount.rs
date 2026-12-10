@@ -31,7 +31,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use chimera::{
+use chimera_fs::{
     Errno, FileType as VfsFileType, HostFs, Mode, OpenFlags, OverlayFs, RenameFlags, Stat,
     Timespec, Vfs,
 };
@@ -163,7 +163,7 @@ const XATTR_NAMESPACE: &[u8] = b"user.chimera.";
 
 /// One open FUSE handle.
 enum Handle {
-    File(Box<dyn chimera::File>),
+    File(Box<dyn chimera_fs::File>),
     /// A directory snapshot taken at `opendir`, so `readdir` offsets stay
     /// stable across calls while entries come and go beneath the mount.
     Dir(Vec<(u64, FileType, OsString)>),
@@ -275,7 +275,7 @@ impl Bridge {
         fh
     }
 
-    fn file(&self, fh: u64) -> Result<&dyn chimera::File, libc::c_int> {
+    fn file(&self, fh: u64) -> Result<&dyn chimera_fs::File, libc::c_int> {
         match self.handles.get(&fh) {
             Some(Handle::File(f)) => Ok(f.as_ref()),
             _ => Err(libc::EBADF),

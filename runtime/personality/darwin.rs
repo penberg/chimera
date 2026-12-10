@@ -21,10 +21,10 @@ use std::{
     ptr,
 };
 
+use chimera_fs::{ENOATTR, FileType};
+
 use crate::{
-    ForkHold, SyscallResult, SystemCall, SystemCalls, host_syscall,
-    sys::mmap::copy_from_guest,
-    sys::{fs::vfs::FileType, fsops},
+    ForkHold, SyscallResult, SystemCall, SystemCalls, host_syscall, sys::mmap::copy_from_guest,
 };
 
 use super::{
@@ -503,7 +503,7 @@ impl SystemCalls for Personality {
             // absent, and marker entries vanish from listings.
             SYS_GETXATTR => {
                 if marker_name(a[1]) {
-                    call.set_result(SyscallResult::Error(fsops::ENOATTR));
+                    call.set_result(SyscallResult::Error(ENOATTR));
                 } else {
                     self.forward_at_host_path(call, 0, a[5] as i32 & libc::XATTR_NOFOLLOW == 0);
                 }
@@ -515,7 +515,7 @@ impl SystemCalls for Personality {
                 call.set_result(strip_marker_names(result, a[1], a[2] as usize));
                 return;
             }
-            SYS_FGETXATTR if marker_name(a[1]) => Err(Errno(fsops::ENOATTR)),
+            SYS_FGETXATTR if marker_name(a[1]) => Err(Errno(ENOATTR)),
             SYS_FLISTXATTR => {
                 let result = host_syscall(call);
                 call.set_result(strip_marker_names(result, a[1], a[2] as usize));
@@ -610,7 +610,7 @@ impl Personality {
 
     /// Forward a path-keyed mutator the Personality does not model to the
     /// host, against the host path a mutation of the guest path may be
-    /// applied to (see [`crate::Vfs::materialize`]): the read-only check
+    /// applied to (see [`chimera_fs::Vfs::materialize`]): the read-only check
     /// applies as for any write, and a layered filesystem copies the entry
     /// up first so the change lands on the copy the guest sees. `dirfd`
     /// anchors a relative path at `call.args[index]`.

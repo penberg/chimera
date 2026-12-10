@@ -34,13 +34,12 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use crate::{ForkHold, SyscallResult, SystemCall, SystemCalls, host_syscall};
-
-use super::{
-    delta::XATTR_NAMESPACE,
-    namespace::{Namespace, Resolved, normalize},
-    vfs::{DirEntry, Errno, File, FileType, Mode, OpenFlags, RenameFlags, Stat, Timespec},
+use chimera_fs::{
+    DirEntry, Errno, File, FileType, Mode, Namespace, OpenFlags, RenameFlags, Resolved, Stat,
+    Timespec, XATTR_NAMESPACE, normalize,
 };
+
+use crate::{ForkHold, SyscallResult, SystemCall, SystemCalls, host_syscall};
 
 #[cfg(target_os = "macos")]
 mod darwin;

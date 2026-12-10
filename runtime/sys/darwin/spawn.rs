@@ -16,12 +16,11 @@
 //! filedes: u32)` then per-type arguments, an open's `(oflag: i32, mode: u16,
 //! path[PATH_MAX])` inline.
 
+use chimera_fs::BACKING_FLOOR;
+
 use crate::{
     SyscallResult, SystemCall, SystemCalls,
-    sys::{
-        hostfs::BACKING_FLOOR,
-        mmap::{copy_from_guest, copy_to_guest},
-    },
+    sys::mmap::{copy_from_guest, copy_to_guest},
 };
 
 use super::{exec, thread::Thread};

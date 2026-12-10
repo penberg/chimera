@@ -16,14 +16,15 @@ The cargo target directory may be shared across worktrees (`scripts/cargo-target
 
 ## Project Layout
 
-Cargo virtual workspace with two member crates:
+Cargo virtual workspace with three member crates:
 
-- `runtime/` — the `chimera-runtime` package: the DBT runtime. `lib.rs` plus `dispatch.rs`, `elf.rs`, `exec.rs`, `syscall.rs`, `trampoline.rs`, `trampoline.S`, `translate.rs`. Example embedders in `runtime/examples/` (`sandbox/`, `strace/`). The lib name is `chimera`, so consumers write `use chimera::Sandbox` regardless of the package name.
+- `runtime/` — the `chimera-runtime` package: the DBT runtime. `lib.rs` plus `dispatch.rs`, `elf.rs`, `exec.rs`, `syscall.rs`, `trampoline.rs`, `trampoline.S`, `translate.rs`, and `personality/`, the `SystemCalls` handler that serves a guest's file syscalls from a `chimera-fs` filesystem. Example embedders in `runtime/examples/` (`sandbox/`, `strace/`). The lib name is `chimera`, so consumers write `use chimera::Sandbox` regardless of the package name.
+- `fs/` — the `chimera-fs` package (lib name `chimera_fs`): the filesystem — the `Vfs` traits, the `Namespace` resolver, `HostFs`, the copy-on-write `OverlayFs`, and the delta format, with the per-host parts under `sys/linux/` and `sys/darwin/`. It depends on no sandbox: the runtime's `Personality` and the `chimera mount` FUSE bridge are both front ends over it.
 - `cli/` — the `chimera-cli` package: thin front end (`main.rs`, `opts.rs`) producing the `chimera` binary. Intentionally thin — a stable harness for the conformance suite and performance work, not a product surface.
 - `testing/` — conformance tests, driven by `testing/lit.py` (invokes `target/debug/chimera run`).
 - `research/` — reference papers.
 
-The workspace is shaped to accept a future `chimera-linux` crate alongside `chimera-runtime` — the natural home for userspace Linux semantics (`Vfs`, `Net`, …) layered on top of the DBT runtime.
+Dependencies point one way: `cli` depends on `runtime` and `fs`, and `runtime` depends on `fs`. Nothing in `fs` may depend on the runtime.
 
 ## Tests
 

@@ -2,11 +2,11 @@
 //! superblock) and [`File`] (one open file or directory handle) traits a
 //! filesystem implements, plus the symbolic types they speak.
 //!
-//! This sits *behind* a [`crate::SystemCalls`] handler, not in place of one. A
-//! filesystem author never touches a guest register, decodes a `struct statx`,
-//! or scatters an iovec: that Linux-ABI grind — pulling paths and structs out
-//! of guest memory, translating open-flag bits and errno numbers, laying out
-//! `struct stat`/`linux_dirent64` — belongs to the Personality (the
+//! This sits *behind* a front end, not in place of one. A filesystem author
+//! never touches a guest register, decodes a `struct statx`, or scatters an
+//! iovec: that Linux-ABI grind — pulling paths and structs out of guest
+//! memory, translating open-flag bits and errno numbers, laying out
+//! `struct stat`/`linux_dirent64` — belongs to the runtime's Personality (a
 //! `SystemCalls` impl) and the mount-table resolver that wrap these traits.
 //! Path resolution (`AT_FDCWD`/dirfd → absolute, `..`, symlink following, root
 //! confinement, crossing mountpoints, read-only mounts) belongs to the
