@@ -19,7 +19,7 @@
 //!   also reaches two atomics through it cross-thread — `tid` and the
 //!   `exit_requested` safepoint slot (see [`crate::process::Process`]) — and the
 //!   syscall writeback stores the return register via `regs`.
-//! - `dispatch::Translator` — the translating [`crate::vcpu::Vcpu`]: `new`
+//! - `dispatch::Translator` — the translating [`crate::backend::Backend`]: `new`
 //!   over the shared `Process`, `attach` for the per-host-thread plumbing
 //!   translated code needs, and `run`, which resolves (translating on a
 //!   miss) the block at the guest PC, enters the cache, and reports the exit.

@@ -1,4 +1,4 @@
-//! The arm64 translator: a [`Vcpu`] that runs the guest by translating it, and
+//! The arm64 translator: a [`Backend`] that runs the guest by translating it, and
 //! the guest register file it operates on.
 //!
 //! [`ThreadState`] holds the guest register file. Translated code reaches it
@@ -21,8 +21,8 @@ use std::sync::{
 
 use crate::{
     Error,
+    backend::{Backend, Exit},
     process::Process,
-    vcpu::{Exit, Vcpu},
 };
 
 use super::trampoline::{dispatch, exit_block, exit_syscall, exit_trap};
@@ -222,8 +222,8 @@ impl ThreadState {
     }
 }
 
-/// A [`Vcpu`] that runs guest code by translating it into the process's
-/// shared `MAP_JIT` code cache. Each [`Vcpu::run`] runs the cache until it
+/// A [`Backend`] that runs guest code by translating it into the process's
+/// shared `MAP_JIT` code cache. Each [`Backend::run`] runs the cache until it
 /// exits, which it does at an SVC, a BRK, or a block whose successor is not
 /// yet linked; the last is an [`Exit::Safepoint`].
 pub struct Translator {
@@ -236,7 +236,7 @@ impl Translator {
     }
 }
 
-impl Vcpu for Translator {
+impl Backend for Translator {
     fn attach(&mut self, state: &mut ThreadState) -> Result<(), Error> {
         // Publish this thread's ctx in its reserved TSD slot, so translated
         // code reaches the right ThreadState per host thread (via

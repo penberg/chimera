@@ -1,4 +1,4 @@
-//! The translator: a [`Vcpu`] that runs the guest by translating it, and the
+//! The translator: a [`Backend`] that runs the guest by translating it, and the
 //! guest register file it operates on.
 //!
 //! `ThreadState` holds the guest register file. The GS segment base is set to
@@ -19,8 +19,8 @@ use std::{
 
 use crate::{
     Error,
+    backend::{Backend, Exit},
     process::Process,
-    vcpu::{Exit, Vcpu},
 };
 
 use super::trampoline::{dispatch, exit_block, exit_syscall, exit_trap};
@@ -33,8 +33,8 @@ pub const EXIT_KIND_SYSCALL: u64 = 1;
 /// A guest breakpoint (`int3`) exited the cache.
 pub const EXIT_KIND_TRAP: u64 = 2;
 
-/// A [`Vcpu`] that runs guest code by translating it into the process's
-/// shared code cache. Each [`Vcpu::run`] runs the cache until it exits, which
+/// A [`Backend`] that runs guest code by translating it into the process's
+/// shared code cache. Each [`Backend::run`] runs the cache until it exits, which
 /// it does at a syscall, a breakpoint, or a block whose successor is not yet
 /// linked; the last is a [`Exit::Safepoint`].
 pub struct Translator {
@@ -47,7 +47,7 @@ impl Translator {
     }
 }
 
-impl Vcpu for Translator {
+impl Backend for Translator {
     fn attach(&mut self, state: &mut ThreadState) -> Result<(), Error> {
         let mut addr_space = self.process.addr_space.lock().unwrap();
         // Runtime code expects cache writes allowed, but the code-cache key's
@@ -216,13 +216,13 @@ pub struct ThreadState {
     pub riprel_scratch: u64,
     /// This thread's syscall user dispatch selector: the byte the kernel reads
     /// on every system call to decide whether to let it through (`ALLOW`) or
-    /// raise SIGSYS (`BLOCK`). Only the native vcpu arms it
+    /// raise SIGSYS (`BLOCK`). Only the native backend arms it
     /// ([`super::sud`]); it is `ALLOW` whenever Chimera's own code runs.
     pub sud_selector: u8,
     /// Whether this thread is executing guest code natively: set by the native
-    /// vcpu's entry stub, cleared when a signal handler takes the thread back
+    /// backend's entry stub, cleared when a signal handler takes the thread back
     /// to Chimera. A runtime signal handler that finds it set has interrupted
-    /// guest code and must leave through the native vcpu's exit path.
+    /// guest code and must leave through the native backend's exit path.
     pub sud_in_guest: u8,
 }
 

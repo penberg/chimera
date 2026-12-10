@@ -1,4 +1,4 @@
-//! x86-64 backend: the guest register file and the translating [`Vcpu`]
+//! x86-64 backend: the guest register file and the translating [`Backend`]
 //! (`dispatch`), the assembly trampolines that cross between Chimera and
 //! translated guest code (`trampoline`), the basic-block translator that emits
 //! x86-64 from x86-64 (`translate`), and the translated-block cache that links
@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use crate::Error;
 #[cfg(doc)]
-use crate::vcpu::Vcpu;
+use crate::backend::Backend;
 
 pub mod cache;
 pub mod dispatch;
