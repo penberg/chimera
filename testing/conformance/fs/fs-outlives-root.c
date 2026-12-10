@@ -92,25 +92,34 @@ static int verify_kept(const char *statedir, const char *probe) {
     return stat(probe, &st) == 0 ? 0 : 52;
 }
 
+// Whether some kept filesystem under the state directory holds the probe.
+static int kept(const char *statedir, const char *canon) {
+    char path[4096];
+    struct stat st;
+    DIR *dir = opendir(statedir);
+    if (!dir) return 0;
+    struct dirent *e;
+    int found = 0;
+    while (!found && (e = readdir(dir))) {
+        if (e->d_name[0] == '.') continue;
+        snprintf(path, sizeof(path), "%s/%s/data%s", statedir, e->d_name, canon);
+        found = stat(path, &st) == 0;
+    }
+    closedir(dir);
+    return found;
+}
+
 // After the --rm run's tree has fully exited, the branch is gone: no kept
-// filesystem holds the probe, and the host path never appeared.
+// filesystem holds the probe, and the host path never appeared. The child's
+// report comes before its exit, and the last process out disposes of the
+// branch only after that, so the removal is waited for.
 static int verify_rm(const char *statedir, const char *probe) {
-    char path[4096], canon[PATH_MAX];
+    char canon[PATH_MAX];
     struct stat st;
     if (!resolved_dir_path(canon, sizeof(canon), probe)) return 60;
-    DIR *dir = opendir(statedir);
-    if (dir) {
-        struct dirent *e;
-        while ((e = readdir(dir))) {
-            if (e->d_name[0] == '.') continue;
-            snprintf(path, sizeof(path), "%s/%s/data%s", statedir, e->d_name,
-                     canon);
-            if (stat(path, &st) == 0) {
-                closedir(dir);
-                return 61;
-            }
-        }
-        closedir(dir);
+    for (int i = 0; kept(statedir, canon); i++) {
+        if (i == 100) return 61;
+        usleep(100 * 1000);
     }
     return stat(probe, &st) == 0 ? 62 : 0;
 }
