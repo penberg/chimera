@@ -43,7 +43,7 @@ use fuser::{
     ReplyOpen, ReplyStatfs, ReplyWrite, ReplyXattr, Request, TimeOrNow,
 };
 
-pub use fuser::{MountOption, Session};
+pub use fuser::{MountOption, Session, SessionACL};
 
 /// One open FUSE handle.
 enum Handle {
@@ -73,6 +73,9 @@ pub struct Bridge {
     next_ino: u64,
     handles: HashMap<u64, Handle>,
     next_fh: u64,
+    /// The uid and gid reported as every inode's owner, in place of the
+    /// real ones; see [`Bridge::owner`].
+    owner: Option<(u32, u32)>,
 }
 
 impl Bridge {
@@ -91,7 +94,29 @@ impl Bridge {
             next_ino: fuser::FUSE_ROOT_ID + 1,
             handles: HashMap::new(),
             next_fh: 1,
+            owner: None,
         }
+    }
+
+    /// Report every inode as owned by `uid` and `gid`. A mount in a user
+    /// namespace that maps only the caller's ids needs it: the kernel refuses
+    /// any write to an inode whose owner the namespace does not map, before
+    /// it looks at the mode, so an honest root-owned `/tmp` could never be
+    /// written. With the owners squashed, the kernel's checks no longer say
+    /// anything, and the mount must leave permissions to the filesystem
+    /// rather than ask for `default_permissions`.
+    pub fn owner(mut self, uid: u32, gid: u32) -> Self {
+        self.owner = Some((uid, gid));
+        self
+    }
+
+    fn attr(&self, stat: &Stat, ino: u64) -> FileAttr {
+        let mut attr = attr(stat, ino);
+        if let Some((uid, gid)) = self.owner {
+            attr.uid = uid;
+            attr.gid = gid;
+        }
+        attr
     }
 
     /// The inode number for a path, minted on first sight.
@@ -175,7 +200,7 @@ impl Bridge {
     fn entry(&mut self, path: &Path) -> Result<(u64, FileAttr), libc::c_int> {
         let stat = self.root.stat(path, false).map_err(Errno::raw)?;
         let ino = self.ino_for(path);
-        Ok((ino, attr(&stat, ino)))
+        Ok((ino, self.attr(&stat, ino)))
     }
 }
 
@@ -275,7 +300,7 @@ impl fuser::Filesystem for Bridge {
             && let Ok(file) = self.file(fh)
         {
             return match file.fstat() {
-                Ok(stat) => reply.attr(&self.ttl, &attr(&stat, ino)),
+                Ok(stat) => reply.attr(&self.ttl, &self.attr(&stat, ino)),
                 Err(e) => reply.error(e.raw()),
             };
         }
@@ -284,7 +309,7 @@ impl fuser::Filesystem for Bridge {
             Err(e) => return reply.error(e),
         };
         match self.root.stat(&path, false) {
-            Ok(stat) => reply.attr(&self.ttl, &attr(&stat, ino)),
+            Ok(stat) => reply.attr(&self.ttl, &self.attr(&stat, ino)),
             Err(e) => reply.error(e.raw()),
         }
     }
@@ -348,7 +373,7 @@ impl fuser::Filesystem for Bridge {
             return reply.error(e.raw());
         }
         match self.root.stat(&path, false) {
-            Ok(stat) => reply.attr(&self.ttl, &attr(&stat, ino)),
+            Ok(stat) => reply.attr(&self.ttl, &self.attr(&stat, ino)),
             Err(e) => reply.error(e.raw()),
         }
     }
