@@ -90,11 +90,11 @@ fn main() -> Result<(), chimera::Error> {
 }
 ```
 
-Worked examples live under [`runtime/examples/`](runtime/examples):
+Worked examples live under [`interpose/examples/`](interpose/examples):
 
-- [`sandbox`](runtime/examples/sandbox/README.md) — an allowlist-based
+- [`sandbox`](interpose/examples/sandbox/README.md) — an allowlist-based
   system-call sandbox.
-- [`strace`](runtime/examples/strace/README.md) — reimplements
+- [`strace`](interpose/examples/strace/README.md) — reimplements
   `strace(1)` on top of the same trait.
 
 ## Design

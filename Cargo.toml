@@ -1,3 +1,3 @@
 [workspace]
 resolver = "3"
-members = ["runtime", "fs", "cli"]
+members = ["interpose", "fs", "cli"]

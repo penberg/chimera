@@ -58,7 +58,7 @@ version = "0.0.1"
 dependencies = [
  "argh",
  "chimera-fs",
- "chimera-runtime",
+ "chimera-interpose",
  "libc",
  "log",
  "mimalloc",
@@ -74,7 +74,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "chimera-runtime"
+name = "chimera-interpose"
 version = "0.0.1"
 dependencies = [
  "argh",

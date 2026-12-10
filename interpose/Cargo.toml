@@ -1,8 +1,8 @@
 [package]
-name = "chimera-runtime"
+name = "chimera-interpose"
 version = "0.0.1"
 edition = "2024"
-description = "Chimera's same-ISA dynamic binary translation runtime."
+description = "Chimera's interposition sandbox: same-ISA dynamic binary translation and syscall user dispatch."
 license = "MIT"
 readme = "README.md"
 repository = "https://github.com/penberg/chimera"

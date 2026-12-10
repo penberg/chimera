@@ -10,7 +10,7 @@ you have seen what it contains.
 This manual covers the `chimera` command. The design of the runtime lives in
 [ARCHITECTURE.md](ARCHITECTURE.md), and embedding the runtime in your own
 program is shown by the worked examples under
-[`runtime/examples/`](runtime/examples).
+[`interpose/examples/`](interpose/examples).
 
 - [Overview](#overview)
 - [Quickstart](#quickstart)
@@ -38,7 +38,7 @@ syscalls the overlay does not virtualize — the network among them — are
 forwarded to the host kernel. The boundary protects the host's files from the
 guest, never the other way around; a guest that must not see a resource at all
 needs a policy written against the embedding API, such as the allowlist
-sandbox in [`runtime/examples/sandbox/`](runtime/examples/sandbox).
+sandbox in [`interpose/examples/sandbox/`](interpose/examples/sandbox).
 
 ## Quickstart
 

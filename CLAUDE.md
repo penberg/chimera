@@ -18,13 +18,13 @@ The cargo target directory may be shared across worktrees (`scripts/cargo-target
 
 Cargo virtual workspace with three member crates:
 
-- `runtime/` — the `chimera-runtime` package: the DBT runtime. `lib.rs` plus `dispatch.rs`, `elf.rs`, `exec.rs`, `syscall.rs`, `trampoline.rs`, `trampoline.S`, `translate.rs`, and `personality/`, the `SystemCalls` handler that serves a guest's file syscalls from a `chimera-fs` filesystem. Example embedders in `runtime/examples/` (`sandbox/`, `strace/`). The lib name is `chimera`, so consumers write `use chimera::Sandbox` regardless of the package name.
-- `fs/` — the `chimera-fs` package (lib name `chimera_fs`): the filesystem — the `Vfs` traits, the `Namespace` resolver, `HostFs`, the copy-on-write `OverlayFs`, and the delta format, with the per-host parts under `sys/linux/` and `sys/darwin/`. It depends on no sandbox: the runtime's `Personality` and the `chimera mount` FUSE bridge are both front ends over it.
+- `interpose/` — the `chimera-interpose` package: the interposition sandbox, where Chimera stands between the guest and the kernel and sees every system call, by dynamic binary translation or syscall user dispatch. `lib.rs` plus `dispatch.rs`, `elf.rs`, `exec.rs`, `syscall.rs`, `trampoline.rs`, `trampoline.S`, `translate.rs`, and `personality/`, the `SystemCalls` handler that serves a guest's file syscalls from a `chimera-fs` filesystem. Example embedders in `interpose/examples/` (`sandbox/`, `strace/`). The lib name is `chimera`, so consumers write `use chimera::Sandbox` regardless of the package name.
+- `fs/` — the `chimera-fs` package (lib name `chimera_fs`): the filesystem — the `Vfs` traits, the `Namespace` resolver, `HostFs`, the copy-on-write `OverlayFs`, and the delta format, with the per-host parts under `sys/linux/` and `sys/darwin/`. It depends on no sandbox: the interposition sandbox's `Personality` and the `chimera mount` FUSE bridge are both front ends over it.
 - `cli/` — the `chimera-cli` package: thin front end (`main.rs`, `opts.rs`) producing the `chimera` binary. Intentionally thin — a stable harness for the conformance suite and performance work, not a product surface.
 - `testing/` — conformance tests, driven by `testing/lit.py` (invokes `target/debug/chimera run`).
 - `research/` — reference papers.
 
-Dependencies point one way: `cli` depends on `runtime` and `fs`, and `runtime` depends on `fs`. Nothing in `fs` may depend on the runtime.
+Dependencies point one way: `cli` depends on `interpose` and `fs`, and `interpose` depends on `fs`. Nothing in `fs` may depend on a sandbox.
 
 ## Tests
 
@@ -65,7 +65,7 @@ Options live in `opts.rs`, derived with [`argh`](https://github.com/google/argh)
 
 ## Commit Messages
 
-Write the subject as `<area>: <change>` when one subsystem owns the change (`runtime`, `cli`, `testing`, or `perf`). Keep the text after the colon lowercase, phrase it as what the patch does, and omit the trailing period. For example: `cli: run the current shell by default`. Use a concise unscoped imperative subject for a repository-wide change that has no honest subsystem prefix. Do not add a pull-request number; GitHub supplies that when it creates a merge commit.
+Write the subject as `<area>: <change>` when one subsystem owns the change (`interpose`, `fs`, `cli`, `testing`, or `perf`). Keep the text after the colon lowercase, phrase it as what the patch does, and omit the trailing period. For example: `cli: run the current shell by default`. Use a concise unscoped imperative subject for a repository-wide change that has no honest subsystem prefix. Do not add a pull-request number; GitHub supplies that when it creates a merge commit.
 
 Every commit must have a body that makes sense without the diff or review conversation. Follow the subject with a blank line and flowing prose, hard-wrapped at 78 columns. Begin with the concrete failure or limitation that motivated the patch, then explain the change and the behavior or invariant it establishes. Call out meaningful tradeoffs and finish with the regression coverage or other verification. Prefer specific paths, commands, error values, and before/after behavior over a generic summary of the diff. Never omit the body on the grounds that the change is small or self-evident: the purpose of the log is to preserve why the change was worth making.
 
