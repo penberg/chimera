@@ -17,8 +17,8 @@ use std::{
 use chimera::{Backend, Personality, Sandbox};
 use chimera_fs::{HostFs, MountFlags, Namespace, OverlayFs, Vfs};
 
-use crate::opts::RunCmd;
 use crate::cmd::fs;
+use crate::opts::RunCmd;
 
 /// The shell a run with no program starts: the user's own where the host
 /// names one, otherwise the platform's default.
