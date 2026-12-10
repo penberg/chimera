@@ -1,6 +1,6 @@
 //! The Darwin spelling of the host primitives the delta format is written
 //! against: extended attributes, the atomic rename variants, and bulk data
-//! transfer. See `crate::sys::fs::delta` for what each is used for.
+//! transfer. See `crate::delta` for what each is used for.
 //!
 //! Darwin's xattr calls take a `position` (meaningful only for the resource
 //! fork) and an options word, where `XATTR_NOFOLLOW` replaces Linux's `l*`
@@ -10,7 +10,7 @@
 
 use std::ffi::CStr;
 
-use crate::sys::fs::{delta::XATTR_NAMESPACE, vfs::Errno};
+use crate::{delta::XATTR_NAMESPACE, vfs::Errno};
 
 /// The errno a missing extended attribute reports.
 pub const ENOATTR: i32 = libc::ENOATTR;

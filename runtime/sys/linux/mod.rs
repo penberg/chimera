@@ -5,8 +5,6 @@
 pub mod elf;
 pub mod exec;
 pub mod fault;
-pub mod fsops;
-pub mod hostfs;
 pub mod policy;
 pub mod signal;
 pub mod syscall;

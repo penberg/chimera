@@ -22,33 +22,6 @@ pub use sys::host_syscall;
 
 pub use personality::Personality;
 
-pub use sys::{
-    fs::{
-        namespace::{MountFlags, Namespace},
-        overlayfs::OverlayFs,
-        vfs::{
-            DirEntry, Errno, File, FileType, Mode, OpenFlags, RenameFlags, Stat, StatFs, Timespec,
-            Vfs, WriteResult,
-        },
-    },
-    hostfs::HostFs,
-};
-
-/// The tooling side of the filesystem delta format, for inspecting and
-/// applying a delta from outside a sandbox: the marker predicates, the
-/// origin record a copy-up leaves behind, the applied-state writers
-/// `fs apply` advances after each successful host operation, and the
-/// extended-attribute copy that replays a change's attributes onto the host
-/// in the host's own xattr spelling. The format itself is owned by this
-/// crate; the CLI's `chimera fs` subcommands consume these rather than
-/// reimplementing the on-disk knowledge.
-pub mod delta {
-    pub use crate::sys::fs::delta::{
-        Origin, copy_path_xattrs, is_applied, is_opaque, is_whiteout, mark_applied, origin,
-        record_origin, replayable_xattr,
-    };
-}
-
 /// Default capacity of the translated-code cache, in bytes. One cache is
 /// shared by every guest thread, so a multithreaded guest translates more
 /// blocks into it than a single-threaded one and runs a higher risk of

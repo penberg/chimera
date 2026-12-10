@@ -57,6 +57,7 @@ name = "chimera-cli"
 version = "0.0.1"
 dependencies = [
  "argh",
+ "chimera-fs",
  "chimera-runtime",
  "libc",
  "log",
@@ -66,10 +67,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "chimera-fs"
+version = "0.0.1"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "chimera-runtime"
 version = "0.0.1"
 dependencies = [
  "argh",
+ "chimera-fs",
  "iced-x86",
  "libc",
  "mimalloc",

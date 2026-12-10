@@ -8,16 +8,16 @@ use std::{
     ptr,
 };
 
+use chimera_fs::{BACKING_FLOOR, StatFs};
+
 use crate::{
-    ForkHold, SyscallResult, SystemCall, SystemCalls, host_syscall, sys::hostfs::BACKING_FLOOR,
-    sys::mmap::copy_from_guest,
+    ForkHold, SyscallResult, SystemCall, SystemCalls, host_syscall, sys::mmap::copy_from_guest,
 };
 
 use super::{
     AtTarget, DirEntry, Errno, FileType, Personality, Stat, Timespec, check_host, finish,
     guest_mut, marker_name, read_cstr, strip_marker_names,
 };
-use crate::sys::fs::vfs::StatFs;
 
 /// The fd links the kernel resolves to the open file itself.
 pub const FD_LINK_PREFIXES: &[&[u8]] = &[b"/dev/fd/", b"/proc/self/fd/", b"/proc/thread-self/fd/"];
@@ -711,7 +711,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::{HostFs, MountFlags, sys::fs::namespace::Namespace};
+    use chimera_fs::{HostFs, MountFlags, Namespace};
 
     struct Scratch(PathBuf);
 

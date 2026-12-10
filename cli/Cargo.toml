@@ -13,6 +13,7 @@ name = "chimera"
 path = "main.rs"
 
 [dependencies]
+chimera-fs = { path = "../fs" }
 chimera-runtime = { path = "../runtime" }
 argh = "0.1.19"
 libc = "0.2"

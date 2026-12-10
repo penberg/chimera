@@ -1,10 +1,10 @@
 //! The Linux spelling of the host primitives the delta format is written
 //! against: extended attributes, the atomic rename variants, and bulk data
-//! transfer. See `crate::sys::fs::delta` for what each is used for.
+//! transfer. See `crate::delta` for what each is used for.
 
 use std::ffi::CStr;
 
-use crate::sys::fs::vfs::Errno;
+use crate::vfs::Errno;
 
 /// The errno a missing extended attribute reports.
 pub const ENOATTR: i32 = libc::ENODATA;
@@ -118,7 +118,7 @@ pub fn rename_exchange(a: &CStr, b: &CStr) -> Result<(), Errno> {
 /// forged or stray, must not become delta bookkeeping — and kernel-managed
 /// namespaces (`security.*`) belong to the upper file's own filesystem.
 pub fn carried_xattr(name: &[u8]) -> bool {
-    (name.starts_with(b"user.") && !name.starts_with(crate::sys::fs::delta::XATTR_NAMESPACE))
+    (name.starts_with(b"user.") && !name.starts_with(crate::delta::XATTR_NAMESPACE))
         || name == b"system.posix_acl_access"
         || name == b"system.posix_acl_default"
 }
