@@ -13,3 +13,9 @@ path = "lib.rs"
 
 [dependencies]
 libc = "0.2.186"
+
+# The FUSE front end and the fuser it vendors (fs/fuse/fuser) are Linux-only.
+[target.'cfg(target_os = "linux")'.dependencies]
+log = "0.4"
+smallvec = "1.6"
+zerocopy = { version = "0.8", features = ["derive"] }
