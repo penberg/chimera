@@ -19,3 +19,26 @@ libc = "0.2.186"
 log = "0.4"
 smallvec = "1.6"
 zerocopy = { version = "0.8", features = ["derive"] }
+
+# The FUSE protocol minor version the vendored fuser speaks, and with it the
+# operations the kernel may send: without one it speaks 7.18, which predates
+# FALLOCATE (7.19) and RENAME2 (7.23). The kernel settles on the lower of its
+# own version and this one, so 7.31 (Linux 5.4) costs nothing on newer hosts.
+[features]
+default = ["abi-7-31"]
+abi-7-19 = []
+abi-7-20 = ["abi-7-19"]
+abi-7-21 = ["abi-7-20"]
+abi-7-22 = ["abi-7-21"]
+abi-7-23 = ["abi-7-22"]
+abi-7-24 = ["abi-7-23"]
+abi-7-25 = ["abi-7-24"]
+abi-7-26 = ["abi-7-25"]
+abi-7-27 = ["abi-7-26"]
+abi-7-28 = ["abi-7-27"]
+abi-7-29 = ["abi-7-28"]
+abi-7-30 = ["abi-7-29"]
+abi-7-31 = ["abi-7-30"]
+abi-7-36 = ["abi-7-31"]
+abi-7-40 = ["abi-7-36"]
+macfuse-4-compat = []
