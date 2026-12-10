@@ -52,7 +52,7 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     // Route the guest's filesystem syscalls through a userspace VFS mounted
     // at `/`. Every run works in a filesystem: by default it branches one —
     // the live host — so the guest sees what looks like the real tree while
-    // every mutation lands in the branch's change-set; `--in` resumes an
+    // every mutation lands in the branch's change-set; `--resume` resumes an
     // existing filesystem instead, and `--unsafe` is the refusal to have one
     // at all. The host changes only through `fs apply`. The host root must
     // exist, so its construction cannot fail.
@@ -60,26 +60,28 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     let (root, fsys): (Arc<dyn Vfs>, Option<fs::Filesystem>) = if cmd.unsafe_ {
         // The explicit flags contradict --unsafe; the ambient environment
         // variable is merely inert, like any other env a script exports.
-        if cmd.from.is_some() || cmd.in_.is_some() || cmd.rm {
+        if cmd.from.is_some() || cmd.resume.is_some() || cmd.rm {
             eprintln!("chimera: --unsafe runs without a filesystem");
             return ExitCode::FAILURE;
         }
         (host, None)
     } else {
-        if cmd.from.is_some() && cmd.in_.is_some() {
-            eprintln!("chimera: a run either branches with --from or resumes with --in, not both");
+        if cmd.from.is_some() && cmd.resume.is_some() {
+            eprintln!(
+                "chimera: a run either branches with --from or resumes with --resume, not both"
+            );
             return ExitCode::FAILURE;
         }
-        // The environment supplies a default for --in only; an explicit
+        // The environment supplies a default for --resume only; an explicit
         // verb always wins over an inherited one.
-        let env_in = (cmd.from.is_none() && cmd.in_.is_none())
+        let env_resume = (cmd.from.is_none() && cmd.resume.is_none())
             .then(|| env::var_os("CHIMERA_FS"))
             .flatten();
-        let from_env = env_in.is_some();
-        let resume = cmd.in_.clone().map(OsString::from).or(env_in);
+        let from_env = env_resume.is_some();
+        let resume = cmd.resume.clone().map(OsString::from).or(env_resume);
         if cmd.rm && resume.is_some() {
             eprintln!(
-                "chimera: --rm discards a fresh branch, not a filesystem resumed with --in{}",
+                "chimera: --rm discards a fresh branch, not a filesystem resumed with --resume{}",
                 if from_env { " (CHIMERA_FS)" } else { "" },
             );
             return ExitCode::FAILURE;
@@ -97,7 +99,7 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
         }
         // A locator names a filesystem; the verb decides what happens to
         // it: `--from` branches, leaving the source exactly as it was, and
-        // `--in` resumes, accumulating changes into the named filesystem.
+        // `--resume` resumes, accumulating changes into the named filesystem.
         // An id names a kept change-set under the state directory, a path
         // names a change-set directory in place, and `host` is the default
         // branch point spelled out, so what `fs list` prints in its FROM
@@ -106,7 +108,7 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
         let fsys = match &resume {
             Some(sel) if sel.as_bytes() == b"host" => {
                 eprintln!(
-                    "chimera: --in host mutates the live host; that operation is spelled --unsafe"
+                    "chimera: --resume host mutates the live host; that operation is spelled --unsafe"
                 );
                 return ExitCode::FAILURE;
             }
@@ -130,7 +132,10 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
         // otherwise change both what the guest sees and what it mutates
         // with no visible cause.
         if from_env && let Some(sel) = &resume {
-            eprintln!("chimera: --in {} (CHIMERA_FS)", Path::new(sel).display());
+            eprintln!(
+                "chimera: --resume {} (CHIMERA_FS)",
+                Path::new(sel).display()
+            );
         }
         match OverlayFs::new(host, &fsys.root) {
             Ok(overlay) => (Arc::new(overlay), Some(fsys)),

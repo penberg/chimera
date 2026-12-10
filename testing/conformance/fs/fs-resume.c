@@ -1,11 +1,11 @@
 // RUN: %cc %s -o %t && rm -rf %t.fixture && %t prep %t.fixture
 // RUN: case "%runner" in *--unsafe*) : ;; *chimera*) %t drive %t.fixture "%runner" ;; *) : ;; esac
 //
-// Resume: `run --in <id>` works inside a kept filesystem — same id, no copy
+// Resume: `run --resume <id>` works inside a kept filesystem — same id, no copy
 // — so consecutive sessions accumulate one change-set instead of leaving a
 // branch per return. The drive step, run natively against a private state
-// directory, also pins the verbs' guard rails: `--from` and `--in` are
-// exclusive, `--rm` is refused with `--in`, `--in host` is refused and
+// directory, also pins the verbs' guard rails: `--from` and `--resume` are
+// exclusive, `--rm` is refused with `--resume`, `--resume host` is refused and
 // points at --unsafe, and a scheme-shaped locator is reserved rather than
 // silently read as a path. Every refusal happens before any guest runs, so
 // the state directory afterward is exactly as the two sessions left it.
@@ -96,7 +96,7 @@ static int drive(const char *fixture, const char *runner, const char *self) {
     if (only_entry(state, id, sizeof(id)) != 0) return 34;
 
     // Session two resumes it: same id, no copy, no second filesystem.
-    snprintf(cmd, sizeof(cmd), "%s --in %s %s mark two %s >/dev/null 2>&1",
+    snprintf(cmd, sizeof(cmd), "%s --resume %s %s mark two %s >/dev/null 2>&1",
              runner, id, self, fixture);
     if (system(cmd) != 0) return 35;
     char again[64];
@@ -105,15 +105,15 @@ static int drive(const char *fixture, const char *runner, const char *self) {
     if (check_diff(chim, id) != 0) return 38;
 
     // The guard rails: each command must be refused.
-    snprintf(cmd, sizeof(cmd), "%s --in host %s mark refused %s >/dev/null 2>&1",
+    snprintf(cmd, sizeof(cmd), "%s --resume host %s mark refused %s >/dev/null 2>&1",
              runner, self, fixture);
     if (system(cmd) == 0) return 39;
     snprintf(cmd, sizeof(cmd),
-             "%s --rm --in %s %s mark refused %s >/dev/null 2>&1", runner, id,
+             "%s --rm --resume %s %s mark refused %s >/dev/null 2>&1", runner, id,
              self, fixture);
     if (system(cmd) == 0) return 40;
     snprintf(cmd, sizeof(cmd),
-             "%s --from %s --in %s %s mark refused %s >/dev/null 2>&1", runner,
+             "%s --from %s --resume %s %s mark refused %s >/dev/null 2>&1", runner,
              id, id, self, fixture);
     if (system(cmd) == 0) return 41;
     snprintf(cmd, sizeof(cmd),

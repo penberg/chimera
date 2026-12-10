@@ -6,7 +6,7 @@
 //! working in a filesystem; sessions come and go, the filesystem is what they
 //! leave behind. Every run works in a filesystem under one of two verbs:
 //! `--from` branches — a fresh change-set seeded from the named filesystem,
-//! the live host by default, with the source left untouched — and `--in`
+//! the live host by default, with the source left untouched — and `--resume`
 //! resumes an existing one, so changes accumulate into it. Parallel branch
 //! runs are isolated candidate change-sets over the same live tree. An id
 //! names a kept filesystem under the state directory; a path names a
