@@ -49,23 +49,21 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
             None => Backend::default(),
         },
     };
-    if cmd.secrets.is_some() && cmd.identity.is_none() {
-        eprintln!("chimera: -s keeps secrets of an identity; name the identity with -i");
-        return ExitCode::FAILURE;
-    }
-    if cmd.identity.is_some() && cmd.unsafe_ {
-        eprintln!("chimera: --unsafe writes to the live host, which no identity's view can close");
-        return ExitCode::FAILURE;
-    }
-    let mut policy = match &cmd.identity {
-        Some(name) => match Policy::new(name, cmd.secrets.as_deref()) {
+    // Every run but --unsafe sees the host through what it is granted.
+    let mut policy = if cmd.unsafe_ {
+        if cmd.ident.is_some() || !cmd.allow.is_empty() {
+            eprintln!("chimera: --unsafe sees the whole live host; it takes no -i or --allow");
+            return ExitCode::FAILURE;
+        }
+        None
+    } else {
+        match Policy::new(cmd.ident.as_deref(), &cmd.allow) {
             Ok(policy) => Some(policy),
             Err(err) => {
                 eprintln!("chimera: {err}");
                 return ExitCode::FAILURE;
             }
-        },
-        None => None,
+        }
     };
     // Only a shell Chimera starts on its own gets a badged prompt; a program
     // the user named runs exactly as typed.
@@ -168,7 +166,13 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     // removes its startup files.
     let mut zdotdir: Option<PathBuf> = None;
     let _prompt = if implicit_shell && !cmd.no_prompt {
-        let badge = fsys.as_ref().map(prompt::filesystem_badge);
+        let badge = fsys.as_ref().map(|fsys| {
+            let badge = prompt::filesystem_badge(fsys);
+            match policy.as_ref().and_then(|p| p.name.as_ref()) {
+                Some(name) => format!("{name} {badge}"),
+                None => badge,
+            }
+        });
         match prompt::shell_kind(Path::new(&cmd.argv[0])) {
             Some(shell) => match prompt::Prompt::new(&shell, badge.as_deref()) {
                 Ok(prompt) => {
@@ -195,10 +199,10 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     if let (Some(policy), Some(prompt)) = (&mut policy, &_prompt) {
         policy.also_open(prompt.dir());
     }
-    // A run as an identity sees the host through its view, under the
-    // change-set, so that it can still create files where it sees none. A
-    // second view over the change-set hides what an earlier run that held
-    // a secret may have left at its path.
+    // A run sees the host through its view, under the change-set, so that
+    // it can still create files where it sees none. A second view over the
+    // change-set hides what an earlier run granted an object may have left
+    // at its path.
     let lower = match &policy {
         Some(p) => Arc::new(View::new(
             host,
@@ -252,7 +256,12 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
         }
     };
     let result = match backend {
-        Backend::Interpose(backend) => interpose(&cmd, backend, &program, args, root, envs),
+        Backend::Interpose(backend) => {
+            if policy.is_some() {
+                scrub_environment(envs.as_deref().unwrap_or_default());
+            }
+            interpose(&cmd, backend, &program, args, root, envs)
+        }
         #[cfg(target_os = "linux")]
         Backend::Isolate => isolate(&program, args, root, envs),
         #[cfg(not(target_os = "linux"))]
@@ -295,6 +304,39 @@ fn interpose(
         .run()
         .map(|status| status.code())
         .map_err(|e| e.to_string())
+}
+
+/// The interposition sandbox runs the guest in this process, which the
+/// kernel reports with the environment it started with: `/proc/self/environ`
+/// on Linux, and `KERN_PROCARGS2` on Darwin, read from the strings on the
+/// initial stack. Overwrite in place every variable the guest is not given,
+/// so that what the kernel reports holds nothing the guest was denied. Only
+/// Chimera's own variables stay, for the runtime's tracing switches.
+fn scrub_environment(given: &[(OsString, OsString)]) {
+    #[cfg(target_os = "linux")]
+    unsafe extern "C" {
+        static mut environ: *mut *mut libc::c_char;
+    }
+    #[cfg(target_os = "linux")]
+    let mut entry = unsafe { environ };
+    #[cfg(target_os = "macos")]
+    let mut entry = unsafe { *libc::_NSGetEnviron() };
+    if entry.is_null() {
+        return;
+    }
+    unsafe {
+        while !(*entry).is_null() {
+            let var = *entry;
+            let bytes = std::ffi::CStr::from_ptr(var).to_bytes();
+            let key = bytes.split(|&b| b == b'=').next().unwrap_or_default();
+            let kept =
+                key.starts_with(b"CHIMERA_") || given.iter().any(|(k, _)| k.as_bytes() == key);
+            if !kept {
+                std::ptr::write_bytes(var, 0, bytes.len());
+            }
+            entry = entry.add(1);
+        }
+    }
 }
 
 /// The guest environment that points zsh at its startup files in `dir`. A

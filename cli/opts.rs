@@ -20,7 +20,7 @@ pub enum Command {
     Mount(MountCmd),
     Version(VersionCmd),
     Fs(FsCmd),
-    Secret(SecretCmd),
+    Object(ObjectCmd),
     Identity(IdentityCmd),
 }
 
@@ -126,56 +126,57 @@ pub struct FsPruneCmd {
     pub force: bool,
 }
 
-/// Manage the secrets in the identity store: host paths and environment
-/// variables that a run as an identity sees only if the identity holds them.
+/// Manage the objects in the identity store: host paths and environment
+/// variables, named once, that a run sees only if it is granted them.
 #[derive(FromArgs)]
-#[argh(subcommand, name = "secret")]
-pub struct SecretCmd {
+#[argh(subcommand, name = "object")]
+pub struct ObjectCmd {
     #[argh(subcommand)]
-    pub action: SecretAction,
+    pub action: ObjectAction,
 }
 
-/// `secret` subcommands.
+/// `object` subcommands.
 #[derive(FromArgs)]
 #[argh(subcommand)]
-pub enum SecretAction {
-    List(SecretListCmd),
-    Add(SecretAddCmd),
-    Rm(SecretRmCmd),
+pub enum ObjectAction {
+    List(ObjectListCmd),
+    Add(ObjectAddCmd),
+    Rm(ObjectRmCmd),
 }
 
-/// List the secrets.
+/// List the objects.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "list")]
-pub struct SecretListCmd {}
+pub struct ObjectListCmd {}
 
-/// Add a secret: a path, an environment variable, or both.
+/// Add an object: paths, environment variables, or both. Its paths are
+/// hidden from every run that is not granted it.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "add")]
-pub struct SecretAddCmd {
-    /// file or directory that holds the secret, starting with / or ~/
+pub struct ObjectAddCmd {
+    /// a file or directory of the object; may be repeated
     #[argh(option)]
-    pub path: Option<String>,
+    pub path: Vec<String>,
 
-    /// environment variable that holds the secret
+    /// an environment variable of the object; may be repeated
     #[argh(option)]
-    pub env: Option<String>,
+    pub env: Vec<String>,
 
-    /// name of the secret
+    /// name of the object
     #[argh(positional)]
     pub name: String,
 }
 
-/// Remove a secret no identity holds.
+/// Remove an object no identity is granted.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "rm")]
-pub struct SecretRmCmd {
-    /// name of the secret
+pub struct ObjectRmCmd {
+    /// name of the object
     #[argh(positional)]
     pub name: String,
 }
 
-/// Manage the identities in the identity store and the secrets each holds.
+/// Manage the identities in the identity store and what each is granted.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "identity")]
 pub struct IdentityCmd {
@@ -190,33 +191,31 @@ pub enum IdentityAction {
     List(IdentityListCmd),
     Add(IdentityAddCmd),
     Rm(IdentityRmCmd),
+    Grant(IdentityGrantCmd),
+    Revoke(IdentityRevokeCmd),
     Show(IdentityShowCmd),
 }
 
-/// List the identities, each under its parent.
+/// List the identities, each under its parent, with their grants.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "list")]
 pub struct IdentityListCmd {}
 
-/// Add an identity.
+/// Add an identity. `agent/tests` is a child of `agent`, and is granted
+/// only what `agent` is.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "add")]
 pub struct IdentityAddCmd {
-    /// identity this one descends from; it may hold only secrets its parent
-    /// holds
-    #[argh(option)]
-    pub parent: Option<String>,
-
-    /// comma-separated secrets the identity holds (default: none)
-    #[argh(option, default = "String::new()")]
-    pub secrets: String,
-
     /// name of the identity
     #[argh(positional)]
     pub name: String,
+
+    /// objects to grant it: names, paths, or `env:NAME`
+    #[argh(positional)]
+    pub grants: Vec<String>,
 }
 
-/// Remove an identity no other identity descends from.
+/// Remove an identity with no identity below it.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "rm")]
 pub struct IdentityRmCmd {
@@ -225,8 +224,34 @@ pub struct IdentityRmCmd {
     pub name: String,
 }
 
-/// Show the identity this sandbox runs as and the secrets it holds. Outside
-/// a run as an identity, print nothing and exit with status 1.
+/// Grant objects to an identity: names, paths, or `env:NAME`.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "grant")]
+pub struct IdentityGrantCmd {
+    /// name of the identity
+    #[argh(positional)]
+    pub name: String,
+
+    /// objects to grant
+    #[argh(positional)]
+    pub grants: Vec<String>,
+}
+
+/// Revoke grants from an identity, and from the identities below it.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "revoke")]
+pub struct IdentityRevokeCmd {
+    /// name of the identity
+    #[argh(positional)]
+    pub name: String,
+
+    /// grants to revoke, written as they were granted
+    #[argh(positional)]
+    pub grants: Vec<String>,
+}
+
+/// Show who this sandbox runs as and what it is granted. Outside a run,
+/// print nothing and exit with status 1.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "show")]
 pub struct IdentityShowCmd {}
@@ -270,17 +295,15 @@ pub struct RunCmd {
     #[argh(switch)]
     pub no_prompt: bool,
 
-    /// run as this identity: the home directory and the shared temporary
-    /// directories are closed except for the paths of the secrets it holds,
-    /// and the environment is cut down to a short list plus the secrets'
-    /// variables
+    /// run as this identity, with what it is granted; without one, the run
+    /// is granted nothing
     #[argh(option, short = 'i')]
-    pub identity: Option<String>,
+    pub ident: Option<String>,
 
-    /// comma-separated secrets of the identity to keep (default: all it
-    /// holds); `-s ""` keeps none
-    #[argh(option, short = 's')]
-    pub secrets: Option<String>,
+    /// grant an object to this run only: a name, a path, or `env:NAME`; may
+    /// be repeated
+    #[argh(option)]
+    pub allow: Vec<String>,
 
     /// the program and its arguments (default: a shell). Greedy: option
     /// parsing stops at the program token, so the guest's own flags need no `--`
