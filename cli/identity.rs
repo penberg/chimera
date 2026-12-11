@@ -5,6 +5,7 @@
 //! [objects.github]
 //! path = ["~/.config/gh"]
 //! env = ["GH_TOKEN"]
+//! env_from = { GH_TOKEN = "gh auth token" }
 //!
 //! [objects.ssh]
 //! path = ["~/.ssh"]
@@ -23,7 +24,10 @@
 //! paths of a named object are hidden from every run that is not granted
 //! it, even inside a path the run is granted, so naming an object protects
 //! it. The store holds no values: a variable's value comes from the
-//! environment a run starts in.
+//! environment a run starts in or, where the object names one in
+//! `env_from`, from a shell command run on the host when it is not set
+//! there. A credential kept in a keyring thus reaches a run as one value,
+//! without the run reaching the keyring.
 
 use std::{
     collections::BTreeMap,
@@ -40,6 +44,9 @@ pub struct Object {
     pub path: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<String>,
+    /// For a variable in `env`, the shell command whose output is its value.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env_from: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize, Serialize, Default)]
@@ -119,6 +126,8 @@ pub struct View {
     pub hidden: Vec<PathBuf>,
     /// The environment variables it is granted.
     pub env: Vec<String>,
+    /// The commands that give granted variables their values.
+    pub env_from: BTreeMap<String, String>,
 }
 
 impl Store {
@@ -170,6 +179,16 @@ impl Store {
             }
             for var in &object.env {
                 check_var(var).map_err(|e| format!("object '{name}': {e}"))?;
+            }
+            for (var, command) in &object.env_from {
+                if !object.env.contains(var) {
+                    return Err(format!(
+                        "object '{name}': env_from names ${var}, which is not in env"
+                    ));
+                }
+                if command.trim().is_empty() {
+                    return Err(format!("object '{name}': ${var} has an empty command"));
+                }
             }
         }
         for (name, identity) in &self.identities {
@@ -262,9 +281,16 @@ impl Store {
             open: self.paths(grants).flat_map(|p| expand(&p)).collect(),
             hidden: Vec::new(),
             env: self.vars(grants).collect(),
+            env_from: BTreeMap::new(),
         };
         for (name, object) in &self.objects {
-            if !grants.contains(&Grant::Named(name.clone())) {
+            if grants.contains(&Grant::Named(name.clone())) {
+                for (var, command) in &object.env_from {
+                    view.env_from
+                        .entry(var.clone())
+                        .or_insert_with(|| command.clone());
+                }
+            } else {
                 view.hidden
                     .extend(object.path.iter().flat_map(|p| expand(p)));
             }
@@ -520,6 +546,19 @@ mod tests {
         assert_eq!(v.open, [PathBuf::from("/keys/ssh")]);
         assert_eq!(v.hidden, [PathBuf::from("/cache")]);
         assert_eq!(v.env, ["X"]);
+    }
+
+    #[test]
+    fn a_command_gives_a_value_only_to_a_run_granted_its_object() {
+        let s = store(
+            "[objects.gh]\nenv = [\"GH_TOKEN\"]\nenv_from = { GH_TOKEN = \"gh auth token\" }\n",
+        )
+        .unwrap();
+        let v = s.view(&grants("gh"));
+        assert_eq!(v.env_from["GH_TOKEN"], "gh auth token");
+        assert!(s.view(&grants("env:GH_TOKEN")).env_from.is_empty());
+        assert!(store("[objects.gh]\nenv = [\"A\"]\nenv_from = { B = \"true\" }\n").is_err());
+        assert!(store("[objects.gh]\nenv = [\"A\"]\nenv_from = { A = \" \" }\n").is_err());
     }
 
     #[test]

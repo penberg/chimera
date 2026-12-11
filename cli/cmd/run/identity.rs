@@ -5,7 +5,9 @@ use std::{
     env,
     ffi::OsString,
     fs,
+    os::unix::ffi::OsStringExt,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 use crate::{
@@ -52,6 +54,9 @@ pub struct Policy {
     pub open: Vec<PathBuf>,
     /// The variables it is granted.
     env: Vec<String>,
+    /// Granted variables the host environment does not set, with the values
+    /// their objects' commands gave.
+    values: Vec<(OsString, OsString)>,
 }
 
 impl Policy {
@@ -98,9 +103,18 @@ impl Policy {
         }
 
         let view = store.view(&grants);
-        // Chimera passes a variable through; it does not know the value.
+        // A value set in the host environment wins, so that a run started
+        // inside a run, which cannot reach what the command reads, keeps the
+        // value the outer run was given.
+        let mut values = Vec::new();
         for var in view.env.iter().filter(|var| env::var_os(var).is_none()) {
-            eprintln!("chimera: warning: ${var} is granted but not set");
+            match view.env_from.get(var) {
+                Some(command) => match run_command(command) {
+                    Ok(value) => values.push((var.into(), value)),
+                    Err(err) => eprintln!("chimera: warning: ${var}: `{command}` {err}"),
+                },
+                None => eprintln!("chimera: warning: ${var} is granted but not set"),
+            }
         }
 
         // The home directory is closed, and so are the places a session
@@ -149,6 +163,7 @@ impl Policy {
             closed,
             open,
             env: view.env,
+            values,
         })
     }
 
@@ -165,6 +180,7 @@ impl Policy {
         let mut envs: Vec<(OsString, OsString)> = env::vars_os()
             .filter(|(key, _)| key.to_str().is_some_and(|key| self.passes(key)))
             .collect();
+        envs.extend(self.values.iter().cloned());
         if let Some(name) = &self.name {
             envs.push(("CHIMERA_IDENTITY".into(), name.into()));
         }
@@ -179,6 +195,29 @@ impl Policy {
     fn passes(&self, key: &str) -> bool {
         BASE_ENV.contains(&key) || key.starts_with("LC_") || self.env.iter().any(|v| v == key)
     }
+}
+
+/// The output of a shell command run on the host, without its trailing
+/// newline. Its standard error stays on the terminal, so that a tool that is
+/// not logged in can say so.
+fn run_command(command: &str) -> Result<OsString, String> {
+    let out = Command::new("/bin/sh")
+        .args(["-c", command])
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|e| format!("could not start: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("failed: {}", out.status));
+    }
+    let mut value = out.stdout;
+    while value.last().is_some_and(|b| *b == b'\n' || *b == b'\r') {
+        value.pop();
+    }
+    if value.is_empty() {
+        return Err("printed nothing".into());
+    }
+    Ok(OsString::from_vec(value))
 }
 
 /// The path with every symlink on the way resolved, which is how a view

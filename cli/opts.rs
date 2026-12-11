@@ -162,6 +162,12 @@ pub struct ObjectAddCmd {
     #[argh(option)]
     pub env: Vec<String>,
 
+    /// an environment variable of the object, written NAME=COMMAND, whose
+    /// value, when the host environment does not set it, is the output of
+    /// the shell command run on the host as a run starts; may be repeated
+    #[argh(option)]
+    pub env_from: Vec<String>,
+
     /// name of the object
     #[argh(positional)]
     pub name: String,
