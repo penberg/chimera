@@ -3,14 +3,14 @@
 // RUN: %t verify %t.d
 //
 // A run as an identity sees the home directory closed: only the directory
-// it starts in and the paths of the secrets it holds exist there, a secret
-// it does not hold can be neither seen nor created, and a file it creates
-// in the closed home lands in the change-set, not on the host. Of the
-// environment it gets a short list, the variables of the secrets it holds
-// and its own name and secrets. The identity `agent` holds `token`, an
-// environment variable, but not `ssh`, a directory in the home. Natively,
-// and with --unsafe, which refuses an identity, the run is skipped and only
-// the host check remains.
+// it starts in and the paths it is granted exist there, an object it is not
+// granted can be neither seen nor created, and a file it creates in the
+// closed home lands in the change-set, not on the host. Of the environment
+// it gets a short list, the variables it is granted, and its own name and
+// grants. The identity `agent` is granted `token`, an environment variable,
+// but not `ssh`, a directory in the home. Natively, and with --unsafe,
+// which takes no identity, the run is skipped and only the host check
+// remains.
 
 #include <dirent.h>
 #include <errno.h>
@@ -60,9 +60,9 @@ static int prep(const char *self, const char *d) {
     if (copy_self(self, p) != 0) return 6;
     snprintf(p, sizeof p, "%s/config.toml", d);
     if (write_file(p,
-                   "[secrets.ssh]\npath = \"~/.ssh\"\n\n"
-                   "[secrets.token]\nenv = \"TEST_TOKEN\"\n\n"
-                   "[identities.agent]\nsecrets = [\"token\"]\n") != 0)
+                   "[objects.ssh]\npath = [\"~/.ssh\"]\n\n"
+                   "[objects.token]\nenv = [\"TEST_TOKEN\"]\n\n"
+                   "[identities.agent]\ngrants = [\"token\"]\n") != 0)
         return 7;
     return 0;
 }
@@ -77,7 +77,8 @@ static int check(const char *home) {
     char p[4096];
     struct stat st;
 
-    // A secret the identity does not hold does not exist, and cannot be made.
+    // An object the identity is not granted does not exist, and cannot be
+    // made.
     snprintf(p, sizeof p, "%s/.ssh", home);
     if (stat(p, &st) == 0 || errno != ENOENT) return 10;
     if (mkdir(p, 0700) == 0 || errno != EACCES) return 11;
@@ -106,12 +107,12 @@ static int check(const char *home) {
     if (write_file(p, "new\n") != 0) return 17;
     if (stat(p, &st) != 0) return 18;
 
-    // The environment: the secret's variable, nothing unlisted, and the
-    // identity's own name and secrets.
+    // The environment: the granted variable, nothing unlisted, and the
+    // identity's own name and grants.
     if (!env_is("TEST_TOKEN", "token-value")) return 20;
     if (!env_is("OTHER_VAR", NULL)) return 21;
     if (!env_is("CHIMERA_IDENTITY", "agent")) return 22;
-    if (!env_is("CHIMERA_SECRETS", "token")) return 23;
+    if (!env_is("CHIMERA_GRANTS", "token")) return 23;
     if (!env_is("HOME", home)) return 24;
     return 0;
 }

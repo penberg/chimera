@@ -49,23 +49,21 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
             None => Backend::default(),
         },
     };
-    if cmd.secrets.is_some() && cmd.identity.is_none() {
-        eprintln!("chimera: -s keeps secrets of an identity; name the identity with -i");
-        return ExitCode::FAILURE;
-    }
-    if cmd.identity.is_some() && cmd.unsafe_ {
-        eprintln!("chimera: --unsafe writes to the live host, which no identity's view can close");
-        return ExitCode::FAILURE;
-    }
-    let mut policy = match &cmd.identity {
-        Some(name) => match Policy::new(name, cmd.secrets.as_deref()) {
+    // Every run but --unsafe sees the host through what it is granted.
+    let mut policy = if cmd.unsafe_ {
+        if cmd.ident.is_some() || !cmd.allow.is_empty() {
+            eprintln!("chimera: --unsafe sees the whole live host; it takes no -i or --allow");
+            return ExitCode::FAILURE;
+        }
+        None
+    } else {
+        match Policy::new(cmd.ident.as_deref(), &cmd.allow) {
             Ok(policy) => Some(policy),
             Err(err) => {
                 eprintln!("chimera: {err}");
                 return ExitCode::FAILURE;
             }
-        },
-        None => None,
+        }
     };
     // Only a shell Chimera starts on its own gets a badged prompt; a program
     // the user named runs exactly as typed.
@@ -168,7 +166,13 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     // removes its startup files.
     let mut zdotdir: Option<PathBuf> = None;
     let _prompt = if implicit_shell && !cmd.no_prompt {
-        let badge = fsys.as_ref().map(prompt::filesystem_badge);
+        let badge = fsys.as_ref().map(|fsys| {
+            let badge = prompt::filesystem_badge(fsys);
+            match policy.as_ref().and_then(|p| p.name.as_ref()) {
+                Some(name) => format!("{name} {badge}"),
+                None => badge,
+            }
+        });
         match prompt::shell_kind(Path::new(&cmd.argv[0])) {
             Some(shell) => match prompt::Prompt::new(&shell, badge.as_deref()) {
                 Ok(prompt) => {
@@ -195,10 +199,10 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     if let (Some(policy), Some(prompt)) = (&mut policy, &_prompt) {
         policy.also_open(prompt.dir());
     }
-    // A run as an identity sees the host through its view, under the
-    // change-set, so that it can still create files where it sees none. A
-    // second view over the change-set hides what an earlier run that held
-    // a secret may have left at its path.
+    // A run sees the host through its view, under the change-set, so that
+    // it can still create files where it sees none. A second view over the
+    // change-set hides what an earlier run granted an object may have left
+    // at its path.
     let lower = match &policy {
         Some(p) => Arc::new(View::new(
             host,

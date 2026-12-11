@@ -122,12 +122,15 @@ def run_test(
         env["XDG_STATE_HOME"] = str(Path(td) / "state")
         for cmd in runs:
             full = substitute(
-                cmd, source=source, tmp=tmp, cc=cc, cxx=cxx, runner=runner
+                cmd, source=source.resolve(), tmp=tmp, cc=cc, cxx=cxx, runner=runner
             )
             try:
+                # Each test runs in its own scratch directory, which a
+                # run under Chimera sees because it starts there; the rest
+                # of the temporary directory is closed to it.
                 proc = subprocess.run(
                     ["sh", "-c", full],
-                    cwd=REPO_ROOT,
+                    cwd=td,
                     capture_output=True,
                     text=True,
                     timeout=timeout,
