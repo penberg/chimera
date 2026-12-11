@@ -256,7 +256,12 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
         }
     };
     let result = match backend {
-        Backend::Interpose(backend) => interpose(&cmd, backend, &program, args, root, envs),
+        Backend::Interpose(backend) => {
+            if policy.is_some() {
+                scrub_environment(envs.as_deref().unwrap_or_default());
+            }
+            interpose(&cmd, backend, &program, args, root, envs)
+        }
         #[cfg(target_os = "linux")]
         Backend::Isolate => isolate(&program, args, root, envs),
         #[cfg(not(target_os = "linux"))]
@@ -299,6 +304,39 @@ fn interpose(
         .run()
         .map(|status| status.code())
         .map_err(|e| e.to_string())
+}
+
+/// The interposition sandbox runs the guest in this process, which the
+/// kernel reports with the environment it started with: `/proc/self/environ`
+/// on Linux, and `KERN_PROCARGS2` on Darwin, read from the strings on the
+/// initial stack. Overwrite in place every variable the guest is not given,
+/// so that what the kernel reports holds nothing the guest was denied. Only
+/// Chimera's own variables stay, for the runtime's tracing switches.
+fn scrub_environment(given: &[(OsString, OsString)]) {
+    #[cfg(target_os = "linux")]
+    unsafe extern "C" {
+        static mut environ: *mut *mut libc::c_char;
+    }
+    #[cfg(target_os = "linux")]
+    let mut entry = unsafe { environ };
+    #[cfg(target_os = "macos")]
+    let mut entry = unsafe { *libc::_NSGetEnviron() };
+    if entry.is_null() {
+        return;
+    }
+    unsafe {
+        while !(*entry).is_null() {
+            let var = *entry;
+            let bytes = std::ffi::CStr::from_ptr(var).to_bytes();
+            let key = bytes.split(|&b| b == b'=').next().unwrap_or_default();
+            let kept =
+                key.starts_with(b"CHIMERA_") || given.iter().any(|(k, _)| k.as_bytes() == key);
+            if !kept {
+                std::ptr::write_bytes(var, 0, bytes.len());
+            }
+            entry = entry.add(1);
+        }
+    }
 }
 
 /// The guest environment that points zsh at its startup files in `dir`. A
