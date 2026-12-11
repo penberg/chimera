@@ -191,13 +191,17 @@ no identity and holds only what it is allowed on its command line.
 
 The objects and identities are kept in the *identity store*,
 `~/.config/chimera/config.toml`. It holds names, paths and variable names,
-never values: a variable's value comes from the environment `chimera run`
-starts in.
+never values. A variable's value comes from the environment `chimera run`
+starts in or, if it is not set there and its object names a command for it
+in `env_from`, from that command's output. Chimera runs the command on the
+host, outside the sandbox, as the run starts, and the run receives only the
+value.
 
 ```toml
 [objects.github]
 path = ["~/.config/gh"]
 env = ["GH_TOKEN"]
+env_from = { GH_TOKEN = "gh auth token" }
 
 [objects.ssh]
 path = ["~/.ssh"]
@@ -458,7 +462,7 @@ To keep grants, name the objects once and give them to an identity:
 
 ```console
 $ chimera object add ssh --path ~/.ssh
-$ chimera object add github --path ~/.config/gh --env GH_TOKEN
+$ chimera object add github --path ~/.config/gh --env-from 'GH_TOKEN=gh auth token'
 $ chimera identity add agent github ~/.cargo
 $ chimera identity add agent/tests ~/.cargo
 $ chimera run -i agent
@@ -469,6 +473,51 @@ but not `~/.ssh` or anything else in your home directory. `--allow` adds to
 an identity's grants for one run, up to what the identity above it is
 granted. `chimera identity show` prints who a shell runs as and what it is
 granted.
+
+### Share GitHub with a run
+
+`gh` keeps its token in the desktop keyring, which it reaches over the D-Bus
+session bus in `/run/user/<uid>`. A run does not see that directory, so `gh`
+in a run says it is not logged in. Granting the bus would not be the answer:
+any program on it can read every secret in the keyring and ask the user's
+systemd to start programs outside the sandbox.
+
+Instead, give the run the token itself. `gh` reads it from `GH_TOKEN` before
+it looks at the keyring, and `gh auth token` prints it on the host:
+
+```console
+$ chimera object add github --path ~/.config/gh --env-from 'GH_TOKEN=gh auth token'
+$ chimera identity grant dev github
+$ chimera run -i dev
+$ gh auth status
+github.com
+  ✓ Logged in to github.com account octocat (GH_TOKEN)
+```
+
+As each run as `dev` starts, Chimera runs `gh auth token` on the host and
+sets `GH_TOKEN` in the run to what it prints. Nothing is written to disk,
+and a run not granted `github` sees neither the token nor `~/.config/gh`.
+If `GH_TOKEN` is already set where you start `chimera run`, that value is
+used and the command is not run. If the command fails, say because you are
+logged out, `gh`'s message is shown, the run starts without the variable,
+and Chimera warns:
+
+```console
+chimera: warning: $GH_TOKEN: `gh auth token` failed: exit status: 1
+```
+
+`git` over https works too, if `gh auth setup-git` has made `gh` its
+credential helper: the helper runs `gh` inside the run, and `gh` uses
+`GH_TOKEN`. Over ssh, grant `~/.ssh` instead, as an object of its own so
+that no other run sees it:
+
+```console
+$ chimera object add ssh --path ~/.ssh
+$ chimera identity grant dev ssh
+```
+
+The same works for any tool whose credential a command can print, such as
+`GITLAB_TOKEN` from `glab auth token`, or a password manager's command line.
 
 ### Clean up
 
@@ -617,7 +666,7 @@ Manage the named objects in the identity store.
 | Command | Description |
 | --- | --- |
 | `chimera object list` | List the objects, with their paths and variables. |
-| `chimera object add <name> [--path <path>]... [--env <var>]...` | Add an object: files or directories, variables, or both. A path starts with `/`, `~/` or `./` and has no `..`; one that is a symlink covers both the link and its target. |
+| `chimera object add <name> [--path <path>]... [--env <var>]... [--env-from <var>=<command>]...` | Add an object: files or directories, variables, or both. A path starts with `/`, `~/` or `./` and has no `..`; one that is a symlink covers both the link and its target. A variable given with `--env-from` takes, when it is not set where `chimera run` starts, the output of the shell command, run on the host as the run starts, without its trailing newline. |
 | `chimera object rm <name>` | Remove an object. Refused while an identity is granted it. |
 
 Names of objects and identities are letters, digits, `_`, `.` and `-`, and

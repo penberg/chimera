@@ -1,6 +1,6 @@
 //! The `object` command: manage the objects in the identity store.
 
-use std::process::ExitCode;
+use std::{collections::BTreeMap, process::ExitCode};
 
 use crate::{
     identity::{Grant, Object, Store},
@@ -31,14 +31,37 @@ fn list() -> Result<(), String> {
             .path
             .iter()
             .cloned()
-            .chain(object.env.iter().map(|v| format!("${v}")))
+            .chain(object.env.iter().map(|v| match object.env_from.get(v) {
+                Some(command) => format!("${v}=$({command})"),
+                None => format!("${v}"),
+            }))
             .collect();
         println!("{name:width$}   {}", parts.join("  "));
     }
     Ok(())
 }
 
-fn add(ObjectAddCmd { path, env, name }: ObjectAddCmd) -> Result<(), String> {
+fn add(
+    ObjectAddCmd {
+        path,
+        mut env,
+        env_from,
+        name,
+    }: ObjectAddCmd,
+) -> Result<(), String> {
+    let env_from = env_from
+        .iter()
+        .map(|spec| {
+            spec.split_once('=')
+                .map(|(var, command)| (var.to_string(), command.to_string()))
+                .ok_or(format!("--env-from '{spec}' is not NAME=COMMAND"))
+        })
+        .collect::<Result<BTreeMap<_, _>, String>>()?;
+    for var in env_from.keys() {
+        if !env.contains(var) {
+            env.push(var.clone());
+        }
+    }
     if path.is_empty() && env.is_empty() {
         return Err("an object needs a --path, an --env, or both".into());
     }
@@ -55,7 +78,14 @@ fn add(ObjectAddCmd { path, env, name }: ObjectAddCmd) -> Result<(), String> {
             _ => Err(format!("'{p}' is not a path: start it with /, ~/ or ./")),
         })
         .collect::<Result<_, String>>()?;
-    store.objects.insert(name, Object { path, env });
+    store.objects.insert(
+        name,
+        Object {
+            path,
+            env,
+            env_from,
+        },
+    );
     store.save()
 }
 
