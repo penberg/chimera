@@ -218,7 +218,7 @@ fn human_size(bytes: u64) -> String {
 /// The id on stdout is the whole interface:
 /// `chimera run -f $(chimera fs branch <src>) ...` scripts cleanly.
 fn branch_cmd(selector: &str) -> io::Result<()> {
-    let fsys = branch(selector, &format!("branch of {selector}"))?;
+    let fsys = branch(selector, &format!("branch of {selector}"), None)?;
     println!("{}", fsys.id);
     Ok(())
 }

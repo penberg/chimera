@@ -84,7 +84,7 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     let fsys: Option<fs::Filesystem> = if cmd.unsafe_ {
         // The explicit flags contradict --unsafe; the ambient environment
         // variable is merely inert, like any other env a script exports.
-        if cmd.from.is_some() || cmd.resume.is_some() || cmd.rm {
+        if cmd.from.is_some() || cmd.resume.is_some() || cmd.rm || cmd.name.is_some() {
             eprintln!("chimera: --unsafe runs without a filesystem");
             return ExitCode::FAILURE;
         }
@@ -96,9 +96,14 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
             );
             return ExitCode::FAILURE;
         }
+        if cmd.name.is_some() && cmd.resume.is_some() {
+            eprintln!("chimera: --name names a fresh branch; --resume keeps the name it has");
+            return ExitCode::FAILURE;
+        }
         // The environment supplies a default for --resume only; an explicit
-        // verb always wins over an inherited one.
-        let env_resume = (cmd.from.is_none() && cmd.resume.is_none())
+        // verb always wins over an inherited one, and naming the session
+        // asks for a fresh branch as plainly as --from does.
+        let env_resume = (cmd.from.is_none() && cmd.resume.is_none() && cmd.name.is_none())
             .then(|| env::var_os("CHIMERA_FS"))
             .flatten();
         let from_env = env_resume.is_some();
@@ -129,6 +134,7 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
         // branch point spelled out, so what `fs list` prints in its FROM
         // column can be typed straight back; a generated id is 8 hex
         // characters and can never collide with the word.
+        let name = cmd.name.as_deref();
         let fsys = match &resume {
             Some(sel) if sel.as_bytes() == b"host" => {
                 eprintln!(
@@ -139,9 +145,9 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
             Some(sel) if sel.as_bytes().contains(&b'/') => fs::attach(sel),
             Some(sel) => fs::resume(&sel.to_string_lossy()),
             None => match &cmd.from {
-                Some(sel) if sel == "host" => fs::create(&describe(&cmd)),
-                Some(sel) => fs::branch(sel, &describe(&cmd)),
-                None => fs::create(&describe(&cmd)),
+                Some(sel) if sel == "host" => fs::create(&describe(&cmd), name),
+                Some(sel) => fs::branch(sel, &describe(&cmd), name),
+                None => fs::create(&describe(&cmd), name),
             },
         };
         let fsys = match fsys {

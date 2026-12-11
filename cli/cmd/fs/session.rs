@@ -46,12 +46,20 @@ pub struct Filesystem {
     stderr: Option<OwnedFd>,
 }
 
-/// A fresh filesystem with a collision-free generated id.
-pub fn create(command: &str) -> io::Result<Filesystem> {
+/// A fresh filesystem, kept under `name` when the user gave one and under a
+/// collision-free generated id otherwise. A name is never retried: one that
+/// is taken is refused rather than resumed, since resuming is `--resume`.
+pub fn create(command: &str, name: Option<&str>) -> io::Result<Filesystem> {
+    if let Some(name) = name {
+        check_name(name)?;
+    }
     let base = filesystems_dir();
     fs::create_dir_all(&base)?;
     loop {
-        let id = fresh_id()?;
+        let id = match name {
+            Some(name) => name.to_string(),
+            None => fresh_id()?,
+        };
         let root = base.join(&id);
         match fs::create_dir(&root) {
             Ok(()) => {
@@ -66,9 +74,38 @@ pub fn create(command: &str) -> io::Result<Filesystem> {
                     stderr: stash_stderr(),
                 });
             }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && name.is_none() => continue,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    format!("a filesystem named {id} already exists"),
+                ));
+            }
             Err(e) => return Err(e),
         }
+    }
+}
+
+/// A name must read back as an id wherever a filesystem is selected: no `/`,
+/// which would make it a path, no `:`, which would make it a scheme, and not
+/// `host`, the live host's spelling. Keeping to the portable filename
+/// characters also lets it stand unaltered in the prompt badge.
+fn check_name(name: &str) -> io::Result<()> {
+    let valid = !name.is_empty()
+        && name != "host"
+        && !name.starts_with(['.', '-'])
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if valid {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "invalid filesystem name \"{name}\": use letters, digits, '.', '_' and '-', not starting with '.' or '-', and not \"host\""
+            ),
+        ))
     }
 }
 
@@ -132,10 +169,10 @@ fn stash_stderr() -> Option<OwnedFd> {
 /// branch diffs and applies just as its source would have. A shared hold on
 /// the source keeps it from being removed mid-copy; a live session still
 /// writing into it can tear the snapshot, so branch from a quiesced source.
-pub fn branch(selector: &str, command: &str) -> io::Result<Filesystem> {
+pub fn branch(selector: &str, command: &str, name: Option<&str>) -> io::Result<Filesystem> {
     let src = resolve(selector)?;
     let _share = hold(&src)?;
-    let fsys = create(command)?;
+    let fsys = create(command, name)?;
     let seed = copy_entry(&src.join("data"), &fsys.root.join("data"))
         .and_then(|()| record_parent(&fsys.root, selector));
     if let Err(e) = seed {

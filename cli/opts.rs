@@ -258,6 +258,12 @@ pub struct RunCmd {
     #[argh(option)]
     pub resume: Option<String>,
 
+    /// name the session: its filesystem is kept under this name instead of a
+    /// generated id, so `--resume`, `--from` and the `fs` commands take the
+    /// name; refused with --resume, and when the name is taken
+    #[argh(option, short = 'n')]
+    pub name: Option<String>,
+
     /// discard the branch on exit instead of keeping it; refused with --resume
     #[argh(switch)]
     pub rm: bool,
