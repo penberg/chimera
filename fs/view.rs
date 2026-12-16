@@ -65,10 +65,19 @@ impl View {
         Ok(())
     }
 
-    /// For an operation that creates, removes or renames a name. A name that
-    /// is out of sight cannot be taken, and nor can a directory that holds a
-    /// hidden path, since what it brings or takes away is not checked name
-    /// by name.
+    /// For an operation that creates a name, which fails if the name is
+    /// taken and so cannot take anything away: the name must be in sight.
+    fn creating(&self, path: &Path) -> Result<(), Errno> {
+        if self.masked(path) {
+            return Err(Errno::EACCES);
+        }
+        Ok(())
+    }
+
+    /// For an operation that removes or renames a name, or renames onto
+    /// one. A name that is out of sight cannot be taken, and nor can a
+    /// directory that holds a hidden path, since what it brings or takes
+    /// away is not checked name by name.
     fn naming(&self, path: &Path) -> Result<(), Errno> {
         if self.masked(path) || self.rules.hidden.iter().any(|h| h.starts_with(path)) {
             return Err(Errno::EACCES);
@@ -105,7 +114,7 @@ impl Vfs for View {
     }
 
     fn mkdir(&self, path: &Path, mode: Mode) -> Result<(), Errno> {
-        self.naming(path)?;
+        self.creating(path)?;
         self.inner.mkdir(path, mode)
     }
 
@@ -121,13 +130,13 @@ impl Vfs for View {
     }
 
     fn symlink(&self, target: &Path, link: &Path) -> Result<(), Errno> {
-        self.naming(link)?;
+        self.creating(link)?;
         self.inner.symlink(target, link)
     }
 
     fn link(&self, old: &Path, new: &Path) -> Result<(), Errno> {
         self.existing(old)?;
-        self.naming(new)?;
+        self.creating(new)?;
         self.inner.link(old, new)
     }
 
@@ -159,7 +168,7 @@ impl Vfs for View {
     }
 
     fn mknod(&self, path: &Path, mode: Mode, dev: u64) -> Result<(), Errno> {
-        self.naming(path)?;
+        self.creating(path)?;
         self.inner.mknod(path, mode, dev)
     }
 
@@ -190,7 +199,7 @@ impl Vfs for View {
         path: &Path,
         bind: &mut dyn FnMut(&Path) -> Result<(), Errno>,
     ) -> Result<(), Errno> {
-        self.naming(path)?;
+        self.creating(path)?;
         self.inner.bind(path, bind)
     }
 
@@ -518,7 +527,11 @@ mod tests {
         // Over the change-set, only the hidden paths.
         let fs = View::new(
             Arc::new(overlay),
-            vec!["/home/.ssh".into(), "/home/project/.env".into()],
+            vec![
+                "/home/.ssh".into(),
+                "/home/project/.env".into(),
+                "/home/cfg/app/key".into(),
+            ],
             Vec::new(),
             Vec::new(),
         );
@@ -536,6 +549,14 @@ mod tests {
         );
         assert_eq!(
             errno(fs.mkdir(Path::new("/home/.ssh"), Mode(0o700))),
+            Errno::EACCES
+        );
+        // The directories that would hold a hidden path can be made: making
+        // a name takes nothing away. The hidden path itself cannot.
+        fs.mkdir(Path::new("/home/cfg"), Mode(0o755)).unwrap();
+        fs.mkdir(Path::new("/home/cfg/app"), Mode(0o755)).unwrap();
+        assert_eq!(
+            errno(fs.open(Path::new("/home/cfg/app/key"), create, Mode(0o600))),
             Errno::EACCES
         );
         assert!(!s.path.join("lower/home/new").exists());
