@@ -50,3 +50,28 @@ jobs:
         # regression that breaks a backend also fails the probe, which would
         # quietly drop the backend instead of failing the job.
         run: make conformance BACKENDS="${{ runner.os == 'Linux' && 'dbt sud isolate' || 'dbt' }}"
+
+  specs:
+    name: specs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Lean toolchain
+        # elan reads the release to install from `specs/lean-toolchain` the
+        # first time `lake` runs there.
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: specs
+        run: make specs
+
+      - name: difftest
+        run: make difftest
