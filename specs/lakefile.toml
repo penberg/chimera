@@ -1,0 +1,9 @@
+name = "specs"
+defaultTargets = ["Chimera"]
+
+[[lean_lib]]
+name = "Chimera"
+
+[[lean_exe]]
+name = "chimera-oracle"
+root = "ChimeraOracle"

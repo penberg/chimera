@@ -42,6 +42,26 @@ uninstall:
 check: conformance-native conformance
 .PHONY: check
 
+# The Lean specs of what Chimera promises: every definition, example and
+# proof. They need a Lean toolchain, which elan installs.
+specs:
+	cd specs && lake build
+.PHONY: specs
+
+# `difftest` runs the same generated cases on the code and on the specs, and
+# stops at the first they disagree on. Arguments are passed on, e.g.
+# `make difftest DIFFTEST_ARGS="--random --cases 100000"`.
+difftest:
+	cd specs && lake build chimera-oracle
+	cargo run --quiet --release --package chimera-difftest -- $(DIFFTEST_ARGS)
+.PHONY: difftest
+
+# The specs as a web site, rendered by Verso, which the first build fetches
+# and compiles. It prints the directory of the pages; open `index.html` in it.
+site:
+	cd specs/site && lake query :literateHtml
+.PHONY: site
+
 clean:
 	cargo clean
 .PHONY: clean

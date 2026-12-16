@@ -67,6 +67,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "chimera-difftest"
+version = "0.0.1"
+dependencies = [
+ "chimera-fs",
+ "libc",
+]
+
+[[package]]
 name = "chimera-fs"
 version = "0.0.1"
 dependencies = [
