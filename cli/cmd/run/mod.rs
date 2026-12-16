@@ -166,7 +166,13 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     // removes its startup files.
     let mut zdotdir: Option<PathBuf> = None;
     let _prompt = if implicit_shell && !cmd.no_prompt {
-        let badge = fsys.as_ref().map(prompt::filesystem_badge);
+        let badge = fsys.as_ref().map(|fsys| {
+            let badge = prompt::filesystem_badge(fsys);
+            match policy.as_ref().and_then(|p| p.name.as_ref()) {
+                Some(name) => format!("{name} {badge}"),
+                None => badge,
+            }
+        });
         match prompt::shell_kind(Path::new(&cmd.argv[0])) {
             Some(shell) => match prompt::Prompt::new(&shell, badge.as_deref()) {
                 Ok(prompt) => {

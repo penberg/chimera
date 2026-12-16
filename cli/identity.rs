@@ -288,8 +288,8 @@ pub fn is_at_or_below(name: &str, above: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// Names end up in comma-separated lists and in `parent/child` identities,
-/// so they are kept to plain words.
+/// Names end up in comma-separated lists and in prompts, so they are kept
+/// to plain words.
 pub fn check_name(name: &str) -> Result<(), String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || "_.-".contains(c);
     if name.is_empty() || name.starts_with(['.', '-']) || !name.chars().all(plain) {
