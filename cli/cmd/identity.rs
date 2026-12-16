@@ -3,7 +3,7 @@
 use std::{env, process::ExitCode};
 
 use crate::{
-    identity::{self, Store, split_list},
+    identity::{Identity, Store, check_identity_name, parent_of, split_list},
     opts::{IdentityAction, IdentityAddCmd, IdentityRmCmd},
 };
 
@@ -26,51 +26,44 @@ pub fn command(action: IdentityAction) -> ExitCode {
 
 fn list() -> Result<(), String> {
     let store = Store::load()?;
-    print_children(&store, None, 0);
+    print_below(&store, None);
     Ok(())
 }
 
-fn print_children(store: &Store, parent: Option<&String>, depth: usize) {
-    for (name, id) in &store.identities {
-        if id.parent.as_ref() == parent {
-            println!("{}{name}: {}", "  ".repeat(depth), id.grants.join(","));
-            print_children(store, Some(name), depth + 1);
+fn print_below(store: &Store, parent: Option<&str>) {
+    for (name, identity) in &store.identities {
+        if parent_of(name) == parent {
+            let indent = "  ".repeat(name.matches('/').count());
+            println!("{indent}{name}: {}", identity.grants.join(","));
+            print_below(store, Some(name));
         }
     }
 }
 
-fn add(
-    IdentityAddCmd {
-        parent,
-        grants,
-        name,
-    }: IdentityAddCmd,
-) -> Result<(), String> {
+fn add(IdentityAddCmd { grants, name }: IdentityAddCmd) -> Result<(), String> {
+    check_identity_name(&name)?;
     let mut store = Store::load()?;
     if store.identities.contains_key(&name) {
         return Err(format!("identity '{name}' already exists"));
     }
-    let id = identity::Identity {
-        parent,
+    let identity = Identity {
         grants: split_list(&grants),
     };
-    store.identities.insert(name, id);
+    store.identities.insert(name, identity);
     store.save()
 }
 
 fn rm(name: &str) -> Result<(), String> {
     let mut store = Store::load()?;
-    if let Some((child, _)) = store
-        .identities
-        .iter()
-        .find(|(_, id)| id.parent.as_deref() == Some(name))
-    {
-        return Err(format!("identity '{name}' is the parent of '{child}'"));
+    if let Some(child) = store.identities.keys().find(|n| parent_of(n) == Some(name)) {
+        return Err(format!(
+            "identity '{name}' has '{child}' below it; remove that first"
+        ));
     }
     store
         .identities
         .remove(name)
-        .ok_or(format!("unknown identity '{name}'"))?;
+        .ok_or(format!("no identity '{name}'"))?;
     store.save()
 }
 

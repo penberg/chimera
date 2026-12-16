@@ -10,7 +10,7 @@ use std::{
 
 use crate::{
     cmd::fs::filesystems_dir,
-    identity::{Store, check_name, home, split_list},
+    identity::{Store, check_identity_name, home, is_at_or_below, split_list},
 };
 
 /// The environment every run as an identity gets. Anything else must be the
@@ -40,8 +40,7 @@ const BASE_ENV: &[&str] = &[
 
 /// What a run as an identity may see.
 pub struct Policy {
-    /// The identity's full name: `parent/name` for a run started inside
-    /// another run as an identity.
+    /// The identity it runs as.
     pub name: String,
     /// The objects it holds.
     pub granted: Vec<String>,
@@ -59,12 +58,18 @@ impl Policy {
     /// The policy for a run as `name` that is also allowed the objects in
     /// `allow`.
     pub fn new(name: &str, allow: &[String]) -> Result<Self, String> {
-        check_name(name).map_err(|e| format!("identity {e}"))?;
+        check_identity_name(name)?;
         let store = Store::load()?;
         // Inside a run as an identity, what the caller holds is what that
-        // run was granted.
-        let parent = env::var("CHIMERA_IDENTITY").ok();
-        let caller = parent
+        // run was granted, and it may run only as itself or an identity
+        // below it.
+        let caller_name = env::var("CHIMERA_IDENTITY").ok();
+        if let Some(c) = &caller_name
+            && !is_at_or_below(name, c)
+        {
+            return Err(format!("this run is '{c}', and '{name}' is not below it"));
+        }
+        let caller = caller_name
             .as_ref()
             .map(|_| split_list(&env::var("CHIMERA_GRANTS").unwrap_or_default()));
         let granted = store.granted(name, caller.as_deref(), allow)?;
@@ -119,10 +124,7 @@ impl Policy {
         }
 
         Ok(Policy {
-            name: match parent {
-                Some(parent) => format!("{parent}/{name}"),
-                None => name.to_string(),
-            },
+            name: name.to_string(),
             granted,
             hidden,
             closed,

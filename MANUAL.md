@@ -192,17 +192,17 @@ env = ["GH_TOKEN"]
 [objects.ssh]
 path = ["~/.ssh"]
 
-[identities.me]
+[identities.agent]
 grants = ["ssh", "github"]
 
-[identities.agent]
-parent = "me"
+[identities."agent/tests"]
 grants = ["github"]
 ```
 
-An identity with a `parent` may hold only objects its parent holds. You can
-edit the store by hand or with `chimera object` and `chimera identity`, which
-rewrite the whole file, so comments in it are lost.
+An identity's name is its place in a tree: `agent/tests` is a child of
+`agent`, and holds nothing `agent` does not. You can edit the store by hand
+or with `chimera object` and `chimera identity`, which rewrite the whole
+file, so comments in it are lost.
 
 ### Branch and resume
 
@@ -442,13 +442,14 @@ Name the objects once, then the identities that are granted them:
 $ chimera object add ssh --path ~/.ssh
 $ chimera object add github --path ~/.config/gh --env GH_TOKEN
 $ chimera identity add agent --grants github
+$ chimera identity add agent/tests
 $ cd ~/src/project
 $ chimera run -i agent
 ```
 
 The shell sees the project and `~/.config/gh`, and `GH_TOKEN`, but not
 `~/.ssh` or anything else in your home directory. `--allow` gives one run an
-object the identity does not hold, up to what the identity's parent holds.
+object the identity does not hold, up to what the identity above it holds.
 `chimera identity show` prints the identity a shell runs as.
 
 ### Clean up
@@ -494,7 +495,7 @@ Options are spelled `--name value`, not `--name=value`.
 | `--unsafe` | | No filesystem at all; the guest mutates the live host. Contradicts `--from`, `--resume`, and `--rm`. |
 | `--no-prompt` | | Leave the started shell's prompt alone instead of badging it. |
 | `-i <identity>` | | Run as an identity from the store: see [Identities, objects and grants](#identities-objects-and-grants). Refused with `--unsafe`. |
-| `--allow <object>` | | Give this run an object the identity does not hold. May be repeated. A run may be allowed only what the identity's parent holds. Needs `-i`. |
+| `--allow <object>` | | Give this run an object the identity does not hold. May be repeated. A run may be allowed only what the identity above its own holds. Needs `-i`. |
 | `--code-cache-size <MiB>` | 256 | Capacity of the translated-code cache. |
 
 `run` exits with the guest's exit status. On exit, a run that branched prints
@@ -602,7 +603,8 @@ Manage the objects in the identity store.
 | `chimera object rm <name>` | Remove an object. Refused while an identity holds it. |
 
 Names of objects and identities are letters, digits, `_`, `.` and `-`, and
-start with a letter, digit or `_`.
+start with a letter, digit or `_`; an identity's name may join such names
+with `/`.
 
 ### `chimera identity`
 
@@ -611,8 +613,8 @@ Manage the identities in the identity store.
 | Command | Description |
 | --- | --- |
 | `chimera identity list` | List the identities and their objects, each under its parent. |
-| `chimera identity add <name> [--parent <identity>] [--grants <object,...>]` | Add an identity, holding no objects unless given. With a parent it may hold only objects the parent holds. |
-| `chimera identity rm <name>` | Remove an identity. Refused while another names it as its parent. |
+| `chimera identity add <name> [--grants <object,...>]` | Add an identity, holding no objects unless given. `agent/tests` needs `agent`, and may hold only objects `agent` holds. |
+| `chimera identity rm <name>` | Remove an identity. Refused while an identity below it exists. |
 | `chimera identity show` | Print the identity this shell runs as and its objects. Outside a run as an identity, print nothing and exit 1. |
 
 To change an identity's objects, remove it and add it again, or edit the

@@ -8,14 +8,15 @@
 //! [objects.claude]
 //! env = ["ANTHROPIC_API_KEY"]
 //!
-//! [identities.me]
+//! [identities.agent]
 //! grants = ["ssh", "claude"]
 //!
-//! [identities.agent]
-//! parent = "me"
+//! [identities."agent/tests"]
 //! grants = ["claude"]
 //! ```
 //!
+//! An identity's name is its place in a tree, `agent/tests` being a child
+//! of `agent`, and a child holds nothing its parent does not.
 //! An object is a set of host paths and environment variables. A run as an
 //! identity sees none of the home directory and almost none of the
 //! environment beyond what the objects it holds name. The store holds no
@@ -39,11 +40,9 @@ pub struct Object {
     pub env: Vec<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Identity {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub parent: Option<String>,
     #[serde(default)]
     pub grants: Vec<String>,
 }
@@ -120,14 +119,13 @@ impl Store {
             }
         }
         for (name, id) in &self.identities {
-            check_name(name).map_err(|e| format!("identity {e}"))?;
+            check_identity_name(name)?;
             self.check_known(&id.grants)
                 .map_err(|e| format!("identity '{name}': {e}"))?;
-            if let Some(parent) = &id.parent {
-                let p = self
-                    .identities
-                    .get(parent)
-                    .ok_or(format!("identity '{name}': unknown parent '{parent}'"))?;
+            if let Some(parent) = parent_of(name) {
+                let p = self.identities.get(parent).ok_or(format!(
+                    "identity '{name}': no identity '{parent}' above it"
+                ))?;
                 check_subset(&id.grants, &p.grants).map_err(|s| {
                     format!("identity '{name}' has object '{s}' that its parent '{parent}' lacks")
                 })?;
@@ -168,10 +166,10 @@ impl Store {
             }
         };
         self.check_known(allow)?;
-        let parent = configured.and_then(|id| id.parent.as_ref());
+        let parent = parent_of(name).and_then(|p| Some((p, self.identities.get(p)?)));
         for object in allow {
-            if let Some(parent) = parent
-                && !self.identities[parent].grants.contains(object)
+            if let Some((parent, above)) = parent
+                && !above.grants.contains(object)
             {
                 return Err(format!(
                     "cannot allow '{object}': '{parent}' does not hold it"
@@ -208,6 +206,19 @@ impl Store {
     }
 }
 
+/// The identity directly above `name`, if it has one.
+pub fn parent_of(name: &str) -> Option<&str> {
+    name.rsplit_once('/').map(|(parent, _)| parent)
+}
+
+/// Whether `name` is `above` or one of the identities under it.
+pub fn is_at_or_below(name: &str, above: &str) -> bool {
+    name == above
+        || name
+            .strip_prefix(above)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
 /// Names end up in comma-separated lists and in `parent/child` identities,
 /// so they are kept to plain words.
 pub fn check_name(name: &str) -> Result<(), String> {
@@ -218,6 +229,13 @@ pub fn check_name(name: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// An identity's name is plain words joined by `/`.
+pub fn check_identity_name(name: &str) -> Result<(), String> {
+    name.split('/')
+        .try_for_each(check_name)
+        .map_err(|e| format!("identity '{name}': {e}"))
 }
 
 /// A path that can never match would hide nothing, silently.
@@ -297,8 +315,7 @@ mod tests {
         env = ["OTHER"]
         [identities.me]
         grants = ["ssh", "token"]
-        [identities.agent]
-        parent = "me"
+        [identities."me/agent"]
         grants = ["token"]
     "#;
 
@@ -309,14 +326,30 @@ mod tests {
             [objects.ssh]
             path = ["/keys/ssh"]
             [identities.me]
-            [identities.agent]
-            parent = "me"
+            [identities."me/agent"]
             grants = ["ssh"]
         "#,
         )
         .err()
         .unwrap();
         assert!(err.contains("its parent 'me' lacks"), "{err}");
+    }
+
+    #[test]
+    fn a_child_needs_its_parent() {
+        let err = store("[identities.\"a/b\"]\n").err().unwrap();
+        assert!(err.contains("no identity 'a' above it"), "{err}");
+    }
+
+    #[test]
+    fn identities_nest_by_name() {
+        assert_eq!(parent_of("a/b/c"), Some("a/b"));
+        assert_eq!(parent_of("a"), None);
+        assert!(is_at_or_below("a/b", "a"));
+        assert!(is_at_or_below("a", "a"));
+        assert!(!is_at_or_below("ab", "a"));
+        assert!(check_identity_name("a//b").is_err());
+        assert!(check_identity_name("a/.b").is_err());
     }
 
     #[test]
@@ -341,7 +374,7 @@ mod tests {
     fn granted_comes_from_the_store_on_the_host() {
         let s = store(STORE).unwrap();
         assert_eq!(s.granted("me", None, &[]).unwrap(), ["ssh", "token"]);
-        assert_eq!(s.granted("agent", None, &[]).unwrap(), ["token"]);
+        assert_eq!(s.granted("me/agent", None, &[]).unwrap(), ["token"]);
         assert!(s.granted("nobody", None, &[]).is_err());
     }
 
@@ -349,15 +382,15 @@ mod tests {
     fn a_run_is_allowed_what_the_parent_holds() {
         let s = store(STORE).unwrap();
         assert_eq!(
-            s.granted("agent", None, &split_list("ssh")).unwrap(),
+            s.granted("me/agent", None, &split_list("ssh")).unwrap(),
             ["token", "ssh"]
         );
         assert_eq!(
-            s.granted("agent", None, &split_list("token")).unwrap(),
+            s.granted("me/agent", None, &split_list("token")).unwrap(),
             ["token"]
         );
-        assert!(s.granted("agent", None, &split_list("other")).is_err());
-        assert!(s.granted("agent", None, &split_list("nothing")).is_err());
+        assert!(s.granted("me/agent", None, &split_list("other")).is_err());
+        assert!(s.granted("me/agent", None, &split_list("nothing")).is_err());
         assert_eq!(
             s.granted("me", None, &split_list("other")).unwrap(),
             ["ssh", "token", "other"]

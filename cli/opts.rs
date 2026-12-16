@@ -199,15 +199,11 @@ pub enum IdentityAction {
 #[argh(subcommand, name = "list")]
 pub struct IdentityListCmd {}
 
-/// Add an identity.
+/// Add an identity. `agent/tests` is a child of `agent`, and holds only
+/// what `agent` holds.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "add")]
 pub struct IdentityAddCmd {
-    /// identity this one descends from; it may hold only objects its parent
-    /// holds
-    #[argh(option)]
-    pub parent: Option<String>,
-
     /// comma-separated objects the identity holds (default: none)
     #[argh(option, default = "String::new()")]
     pub grants: String,
@@ -217,7 +213,7 @@ pub struct IdentityAddCmd {
     pub name: String,
 }
 
-/// Remove an identity no other identity descends from.
+/// Remove an identity with no identity below it.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "rm")]
 pub struct IdentityRmCmd {
