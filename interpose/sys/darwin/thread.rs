@@ -107,6 +107,10 @@ struct Escapes {
     tlv_thunk: u64,
     jit_write_protect: u64,
     executable_path: u64,
+    mach_execute_header: u64,
+    image_header: u64,
+    image_slide: u64,
+    image_name: u64,
     argv: u64,
     argc: u64,
     progname: u64,
@@ -157,6 +161,10 @@ impl Escapes {
             tlv_finalize: crate::sys::darwin::dyld::tlv_finalize_addr(),
             jit_write_protect: symbol(c"pthread_jit_write_protect_np"),
             executable_path: symbol(c"_NSGetExecutablePath"),
+            mach_execute_header: symbol(c"_NSGetMachExecuteHeader"),
+            image_header: symbol(c"_dyld_get_image_header"),
+            image_slide: symbol(c"_dyld_get_image_vmaddr_slide"),
+            image_name: symbol(c"_dyld_get_image_name"),
             argv: symbol(c"_NSGetArgv"),
             argc: symbol(c"_NSGetArgc"),
             progname: symbol(c"getprogname"),
@@ -715,6 +723,17 @@ impl Thread {
                 ts,
                 crate::sys::darwin::ns_get_executable_path(buf, size) as u64,
             );
+        } else if pc == esc.mach_execute_header {
+            ret(ts, crate::sys::darwin::ns_get_mach_execute_header());
+        } else if pc == esc.image_header {
+            let index = unsafe { (*ts).regs[X0] } as u32;
+            ret(ts, crate::sys::darwin::dyld_get_image_header(index));
+        } else if pc == esc.image_slide {
+            let index = unsafe { (*ts).regs[X0] } as u32;
+            ret(ts, crate::sys::darwin::dyld_get_image_vmaddr_slide(index));
+        } else if pc == esc.image_name {
+            let index = unsafe { (*ts).regs[X0] } as u32;
+            ret(ts, crate::sys::darwin::dyld_get_image_name(index));
         } else if pc == esc.argv {
             ret(ts, crate::sys::darwin::ns_get_argv());
         } else if pc == esc.argc {
