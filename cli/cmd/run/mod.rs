@@ -50,7 +50,7 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
         },
     };
     if !cmd.allow.is_empty() && cmd.ident.is_none() {
-        eprintln!("chimera: --allow adds objects to an identity; name the identity with -i");
+        eprintln!("chimera: --allow adds grants to an identity; name the identity with -i");
         return ExitCode::FAILURE;
     }
     if cmd.ident.is_some() && cmd.unsafe_ {
@@ -197,7 +197,7 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     }
     // A run as an identity sees the host through its view, under the
     // change-set, so that it can still create files where it sees none. A
-    // second view over the change-set hides what an earlier run that held
+    // second view over the change-set hides what an earlier run granted
     // an object may have left at its path.
     let lower = match &policy {
         Some(p) => Arc::new(View::new(

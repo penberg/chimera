@@ -37,8 +37,9 @@ sandboxed.
 syscalls the overlay does not virtualize — the network among them — are
 forwarded to the host kernel. On its own, the boundary protects the host's
 files from the guest, not the other way around: the guest can read whatever
-you can. Running it as an [identity](#identities-objects-and-grants) closes your home
-directory and environment to it, except for the objects the identity holds.
+you can. Running it as an [identity](#identities-objects-and-grants) closes
+your home directory and environment to it, except for what the identity is
+granted.
 
 ## Quickstart
 
@@ -147,17 +148,15 @@ guest write to it by accident.
 
 ### Identities, objects and grants
 
-An *object* is something of yours that a program sees only if it is granted
-it: host paths such as `~/.ssh`, environment variables such as `GH_TOKEN`, or
-both, named once as the one thing you think of them as. An *identity* is a
-name that holds grants of some of them. `chimera run -i agent` runs the
-program as the identity `agent`, and the program then sees:
+`chimera run -i agent` runs the program as the identity `agent`. It sees the
+system, `/usr`, `/etc` and the rest, and the directory you started it in, and
+nothing else of yours, unless it is *granted* more:
 
 | What | In the run |
 | --- | --- |
 | The directory you started in | Visible, copy-on-write |
-| Paths of objects the identity holds | Visible, copy-on-write |
-| Paths of objects it does not hold | Do not exist, anywhere, and cannot be created |
+| What the run is granted | Visible, copy-on-write |
+| Named objects it is not granted | Do not exist, anywhere, and cannot be created |
 | The rest of your home directory | Does not exist, but new files can be created |
 | The rest of `/tmp`, `/var/tmp` and `/run/user/<uid>` | Does not exist, but new files can be created |
 | The identity store and Chimera's kept filesystems | Do not exist, and cannot be created |
@@ -170,19 +169,31 @@ home directory itself, or above it, no directory is opened for it.
 Of the environment, only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`,
 `COLORTERM`, `LANG`, `LC_*`, `TZ`, `PWD`, `TMPDIR`, the `XDG_*_HOME`
 directories, `CHIMERA_CONFIG` and `CHIMERA_BACKEND` pass through, plus the
-variables of the objects the identity holds. Chimera adds `CHIMERA_IDENTITY`
-and `CHIMERA_GRANTS`.
+variables the run is granted. Chimera adds `CHIMERA_IDENTITY` and
+`CHIMERA_GRANTS`.
 
-The same view applies whichever backend runs the program. Files the run
-creates land in its filesystem like any other change. Tools and dotfiles in
-your home directory, such as `~/.cargo` or `~/.gitconfig`, are opened the
-same way as a key or a token: add them as objects and grant them to the
-identities that need them.
+A grant names an *object*, and how it is written says which kind:
 
-The identities and objects are listed in the *identity store*,
+| Written as | Object |
+| --- | --- |
+| A plain word: `github` | A named object from the identity store |
+| Containing `/`, or starting with `~` or `.`: `~/.cargo`, `./data` | A file or directory |
+| `env:NAME`: `env:GH_TOKEN` | An environment variable |
+
+A *named object* is a set of paths and variables you think of as one thing,
+such as everything `gh` needs. Naming an object also protects it: its paths
+are hidden from every run that is not granted it by name, even a run granted
+the directory around it, so `--allow ~` still does not show `~/.ssh` once
+`ssh` is an object.
+
+An *identity* is a name that holds grants, so that you do not repeat them on
+every run, and its name is its place in a tree: `agent/tests` is a child of
+`agent`, and is granted nothing `agent` is not.
+
+The objects and identities are kept in the *identity store*,
 `~/.config/chimera/config.toml`. It holds names, paths and variable names,
-never values: a variable's value comes from the environment
-`chimera run` starts in.
+never values: a variable's value comes from the environment `chimera run`
+starts in.
 
 ```toml
 [objects.github]
@@ -193,16 +204,16 @@ env = ["GH_TOKEN"]
 path = ["~/.ssh"]
 
 [identities.agent]
-grants = ["ssh", "github"]
+grants = ["github", "~/.cargo"]
 
 [identities."agent/tests"]
-grants = ["github"]
+grants = ["~/.cargo"]
 ```
 
-An identity's name is its place in a tree: `agent/tests` is a child of
-`agent`, and holds nothing `agent` does not. You can edit the store by hand
-or with `chimera object` and `chimera identity`, which rewrite the whole
-file, so comments in it are lost.
+You can edit the store by hand or with `chimera object` and
+`chimera identity`, which rewrite the whole file, so comments in it are lost.
+The same view applies whichever backend runs the program, and files the run
+creates land in its filesystem like any other change.
 
 ### Branch and resume
 
@@ -436,21 +447,22 @@ the one shell that can cost you the machine is the one that looks different.
 
 ### Run as an identity
 
-Name the objects once, then the identities that are granted them:
+Name the objects once and give them to an identity:
 
 ```console
 $ chimera object add ssh --path ~/.ssh
 $ chimera object add github --path ~/.config/gh --env GH_TOKEN
-$ chimera identity add agent --grants github
-$ chimera identity add agent/tests
+$ chimera identity add agent github ~/.cargo
+$ chimera identity add agent/tests ~/.cargo
 $ cd ~/src/project
 $ chimera run -i agent
 ```
 
-The shell sees the project and `~/.config/gh`, and `GH_TOKEN`, but not
-`~/.ssh` or anything else in your home directory. `--allow` gives one run an
-object the identity does not hold, up to what the identity above it holds.
-`chimera identity show` prints the identity a shell runs as.
+The shell sees the project, `~/.config/gh` and `~/.cargo`, and `GH_TOKEN`,
+but not `~/.ssh` or anything else in your home directory. `--allow` adds to
+an identity's grants for one run, up to what the identity above it is
+granted. `chimera identity show` prints the identity a shell runs as and what
+it is granted.
 
 ### Clean up
 
@@ -494,8 +506,8 @@ Options are spelled `--name value`, not `--name=value`.
 | `--rm` | | Discard the new filesystem when the run exits. Only meaningful when branching; refused with `--resume`, where it would destroy a filesystem you had deliberately kept. |
 | `--unsafe` | | No filesystem at all; the guest mutates the live host. Contradicts `--from`, `--resume`, and `--rm`. |
 | `--no-prompt` | | Leave the started shell's prompt alone instead of badging it. |
-| `-i <identity>` | | Run as an identity from the store: see [Identities, objects and grants](#identities-objects-and-grants). Refused with `--unsafe`. |
-| `--allow <object>` | | Give this run an object the identity does not hold. May be repeated. A run may be allowed only what the identity above its own holds. Needs `-i`. |
+| `-i`, `--ident <identity>` | | Run as an identity from the store, with its grants: see [Identities, objects and grants](#identities-objects-and-grants). Refused with `--unsafe`. |
+| `--allow <object>` | | Grant this run an object: a name, a path, or `env:NAME`. May be repeated. A run may be allowed only what the identity above its own is granted. Needs `-i`. |
 | `--code-cache-size <MiB>` | 256 | Capacity of the translated-code cache. |
 
 `run` exits with the guest's exit status. On exit, a run that branched prints
@@ -594,13 +606,13 @@ inode see them as distinct files.
 
 ### `chimera object`
 
-Manage the objects in the identity store.
+Manage the named objects in the identity store.
 
 | Command | Description |
 | --- | --- |
 | `chimera object list` | List the objects, with their paths and variables. |
-| `chimera object add <name> [--path <path>]... [--env <var>]...` | Add an object: files or directories, variables, or both. A path starts with `/` or `~/` and has no `..`; one that is a symlink covers both the link and its target. |
-| `chimera object rm <name>` | Remove an object. Refused while an identity holds it. |
+| `chimera object add <name> [--path <path>]... [--env <var>]...` | Add an object: files or directories, variables, or both. A path starts with `/`, `~/` or `./` and has no `..`; one that is a symlink covers both the link and its target. |
+| `chimera object rm <name>` | Remove an object. Refused while an identity is granted it. |
 
 Names of objects and identities are letters, digits, `_`, `.` and `-`, and
 start with a letter, digit or `_`; an identity's name may join such names
@@ -608,17 +620,16 @@ with `/`.
 
 ### `chimera identity`
 
-Manage the identities in the identity store.
+Manage the identities in the identity store and their grants.
 
 | Command | Description |
 | --- | --- |
-| `chimera identity list` | List the identities and their objects, each under its parent. |
-| `chimera identity add <name> [--grants <object,...>]` | Add an identity, holding no objects unless given. `agent/tests` needs `agent`, and may hold only objects `agent` holds. |
+| `chimera identity list` | List the identities and their grants, each under its parent. |
+| `chimera identity add <name> [<object>...]` | Add an identity, granted the objects given. `agent/tests` needs `agent`. |
 | `chimera identity rm <name>` | Remove an identity. Refused while an identity below it exists. |
-| `chimera identity show` | Print the identity this shell runs as and its objects. Outside a run as an identity, print nothing and exit 1. |
-
-To change an identity's objects, remove it and add it again, or edit the
-store.
+| `chimera identity grant <name> <object>...` | Grant objects to an identity: names, paths, or `env:NAME`. Refused for what its parent is not granted. |
+| `chimera identity revoke <name> <object>...` | Revoke grants, written as they were granted, from an identity and from the identities below it. |
+| `chimera identity show` | Print the identity this shell runs as and what it is granted. Outside a run as an identity, print nothing and exit 1. |
 
 ### `chimera version`
 
@@ -633,7 +644,7 @@ cache (`mpk` or `nompk`).
 | `XDG_STATE_HOME` | Overrides where kept filesystems live (see [Files](#files)). |
 | `CHIMERA_CONFIG` | The identity store, instead of `config.toml` under `$XDG_CONFIG_HOME/chimera` or `~/.config/chimera`. |
 | `CHIMERA_IDENTITY` | Set inside a run as an identity: its name. |
-| `CHIMERA_GRANTS` | Set inside a run as an identity: the objects it holds, comma-separated. |
+| `CHIMERA_GRANTS` | Set inside a run as an identity: what it is granted, comma-separated. |
 
 ### Exit status
 

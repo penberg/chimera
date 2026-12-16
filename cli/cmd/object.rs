@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 
 use crate::{
-    identity::{self, Store},
+    identity::{Grant, Object, Store},
     opts::{ObjectAction, ObjectAddCmd, ObjectRmCmd},
 };
 
@@ -46,7 +46,16 @@ fn add(ObjectAddCmd { path, env, name }: ObjectAddCmd) -> Result<(), String> {
     if store.objects.contains_key(&name) {
         return Err(format!("object '{name}' already exists"));
     }
-    store.objects.insert(name, identity::Object { path, env });
+    // Paths are written as they are granted: a relative one is taken
+    // against the current directory.
+    let path = path
+        .iter()
+        .map(|p| match Grant::parse(p)? {
+            Grant::Path(p) => Ok(p),
+            _ => Err(format!("'{p}' is not a path: start it with /, ~/ or ./")),
+        })
+        .collect::<Result<_, String>>()?;
+    store.objects.insert(name, Object { path, env });
     store.save()
 }
 
@@ -55,13 +64,13 @@ fn rm(name: &str) -> Result<(), String> {
     if let Some((holder, _)) = store
         .identities
         .iter()
-        .find(|(_, id)| id.grants.iter().any(|s| s == name))
+        .find(|(_, id)| id.grants.iter().any(|g| g == name))
     {
-        return Err(format!("object '{name}' is held by identity '{holder}'"));
+        return Err(format!("object '{name}' is granted to identity '{holder}'"));
     }
     store
         .objects
         .remove(name)
-        .ok_or(format!("unknown object '{name}'"))?;
+        .ok_or(format!("no object '{name}'"))?;
     store.save()
 }

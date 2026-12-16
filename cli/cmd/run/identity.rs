@@ -1,5 +1,5 @@
 //! A run as an identity: what it sees of the filesystem and of the
-//! environment, from the objects the identity holds.
+//! environment, from what it is granted.
 
 use std::{
     env,
@@ -10,11 +10,11 @@ use std::{
 
 use crate::{
     cmd::fs::filesystems_dir,
-    identity::{Store, check_identity_name, home, is_at_or_below, split_list},
+    identity::{Grant, Store, home, is_at_or_below, parent_of, split_list},
 };
 
-/// The environment every run as an identity gets. Anything else must be the
-/// variable of an object the identity holds.
+/// The environment every run as an identity gets. Anything else must be a
+/// variable it is granted.
 const BASE_ENV: &[&str] = &[
     "PATH",
     "HOME",
@@ -42,46 +42,60 @@ const BASE_ENV: &[&str] = &[
 pub struct Policy {
     /// The identity it runs as.
     pub name: String,
-    /// The objects it holds.
-    pub granted: Vec<String>,
+    /// What it is granted: the identity's standing grants and the run's own.
+    pub grants: Vec<Grant>,
     /// Paths that do not exist for it, wherever they are.
     pub hidden: Vec<PathBuf>,
     /// Directories whose host contents it does not see.
     pub closed: Vec<PathBuf>,
     /// Paths inside closed directories that it sees.
     pub open: Vec<PathBuf>,
-    /// The variables of the objects it holds.
+    /// The variables it is granted.
     env: Vec<String>,
 }
 
 impl Policy {
-    /// The policy for a run as `name` that is also allowed the objects in
-    /// `allow`.
+    /// The policy for a run as `name` that is also granted `allow`.
     pub fn new(name: &str, allow: &[String]) -> Result<Self, String> {
-        check_identity_name(name)?;
         let store = Store::load()?;
-        // Inside a run as an identity, what the caller holds is what that
-        // run was granted, and it may run only as itself or an identity
-        // below it.
+        // Inside a run as an identity, the run that starts this one bounds
+        // it: it may run only as that identity or one below it.
         let caller_name = env::var("CHIMERA_IDENTITY").ok();
         if let Some(c) = &caller_name
             && !is_at_or_below(name, c)
         {
             return Err(format!("this run is '{c}', and '{name}' is not below it"));
         }
-        let caller = caller_name
-            .as_ref()
-            .map(|_| split_list(&env::var("CHIMERA_GRANTS").unwrap_or_default()));
-        let granted = store.granted(name, caller.as_deref(), allow)?;
-        let view = store.view(&granted);
+        let caller = caller_name.as_ref().map(|_| {
+            split_list(&env::var("CHIMERA_GRANTS").unwrap_or_default())
+                .iter()
+                .filter_map(|g| Grant::parse(g).ok())
+                .collect::<Vec<_>>()
+        });
+        let mut grants = store.grants_of(name)?;
+
+        // A run may be allowed what the identity above its own is granted:
+        // anything, for an identity at the top of the tree started from the
+        // host.
+        let above = match parent_of(name) {
+            Some(parent) => Some((store.grants_of(parent)?, format!("'{parent}' is"))),
+            None => caller.map(|c| (c, "this run is".to_string())),
+        };
+        for grant in store.parse_grants(allow)? {
+            if let Some((above, who)) = &above
+                && !store.covers(above, &grant)
+            {
+                return Err(format!("cannot allow '{grant}': {who} not granted it"));
+            }
+            if !grants.contains(&grant) {
+                grants.push(grant);
+            }
+        }
+
+        let view = store.view(&grants);
         // Chimera passes a variable through; it does not know the value.
         for var in view.env.iter().filter(|var| env::var_os(var).is_none()) {
-            let object = store
-                .objects
-                .iter()
-                .find(|(_, s)| s.env.contains(var))
-                .map_or("?", |(name, _)| name.as_str());
-            eprintln!("chimera: warning: ${var} is not set, so '{object}' has nothing to pass on");
+            eprintln!("chimera: warning: ${var} is granted but not set");
         }
 
         // The home directory is closed, and so are the places a session
@@ -104,16 +118,16 @@ impl Policy {
         // The store is hidden, so that a run cannot grant itself more by
         // writing a store `chimera fs apply` would then adopt, and so is
         // Chimera's state, which holds every kept filesystem, even where a
-        // object opens the directory around it.
+        // grant opens the directory around it.
         let mut hidden = view.hidden;
         for path in [Store::path(), filesystems_dir()] {
             hidden.push(real(&path));
             hidden.push(path);
         }
 
-        // Open inside the closed directories: what the identity holds, the
-        // directory the run starts in, and this program. Started in the
-        // home directory or above it, there is no project to open.
+        // Open inside the closed directories: what the run is granted, the
+        // directory it starts in, and this program. Started in the home
+        // directory or above it, there is no project to open.
         let mut open = view.open;
         open.extend(env::current_exe().ok().map(|exe| real(&exe)));
         if let Ok(cwd) = env::current_dir() {
@@ -125,7 +139,7 @@ impl Policy {
 
         Ok(Policy {
             name: name.to_string(),
-            granted,
+            grants,
             hidden,
             closed,
             open,
@@ -139,7 +153,7 @@ impl Policy {
         self.open.push(real(path));
     }
 
-    /// The guest's environment: the base list and the identity's variables
+    /// The guest's environment: the base list and the granted variables
     /// from the host's, plus `CHIMERA_IDENTITY` and `CHIMERA_GRANTS`, and
     /// `ZDOTDIR` pointing at `zdotdir` when given.
     pub fn environment(&self, zdotdir: Option<&Path>) -> Vec<(OsString, OsString)> {
@@ -147,7 +161,8 @@ impl Policy {
             .filter(|(key, _)| key.to_str().is_some_and(|key| self.passes(key)))
             .collect();
         envs.push(("CHIMERA_IDENTITY".into(), self.name.clone().into()));
-        envs.push(("CHIMERA_GRANTS".into(), self.granted.join(",").into()));
+        let grants: Vec<String> = self.grants.iter().map(Grant::to_string).collect();
+        envs.push(("CHIMERA_GRANTS".into(), grants.join(",").into()));
         if let Some(dir) = zdotdir {
             envs.push(("ZDOTDIR".into(), dir.into()));
         }

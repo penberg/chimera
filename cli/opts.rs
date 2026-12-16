@@ -127,7 +127,7 @@ pub struct FsPruneCmd {
 }
 
 /// Manage the objects in the identity store: host paths and environment
-/// variables that a run as an identity sees only if the identity holds them.
+/// variables, named once, that a run sees only if it is granted them.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "object")]
 pub struct ObjectCmd {
@@ -149,12 +149,12 @@ pub enum ObjectAction {
 #[argh(subcommand, name = "list")]
 pub struct ObjectListCmd {}
 
-/// Add an object: paths, environment variables, or both.
+/// Add an object: paths, environment variables, or both. Its paths are
+/// hidden from every run that is not granted it.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "add")]
 pub struct ObjectAddCmd {
-    /// a file or directory of the object, starting with / or ~/; may be
-    /// repeated
+    /// a file or directory of the object; may be repeated
     #[argh(option)]
     pub path: Vec<String>,
 
@@ -167,7 +167,7 @@ pub struct ObjectAddCmd {
     pub name: String,
 }
 
-/// Remove an object no identity holds.
+/// Remove an object no identity is granted.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "rm")]
 pub struct ObjectRmCmd {
@@ -176,7 +176,7 @@ pub struct ObjectRmCmd {
     pub name: String,
 }
 
-/// Manage the identities in the identity store and the objects each holds.
+/// Manage the identities in the identity store and what each is granted.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "identity")]
 pub struct IdentityCmd {
@@ -191,26 +191,28 @@ pub enum IdentityAction {
     List(IdentityListCmd),
     Add(IdentityAddCmd),
     Rm(IdentityRmCmd),
+    Grant(IdentityGrantCmd),
+    Revoke(IdentityRevokeCmd),
     Show(IdentityShowCmd),
 }
 
-/// List the identities, each under its parent.
+/// List the identities, each under its parent, with their grants.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "list")]
 pub struct IdentityListCmd {}
 
-/// Add an identity. `agent/tests` is a child of `agent`, and holds only
-/// what `agent` holds.
+/// Add an identity. `agent/tests` is a child of `agent`, and is granted
+/// only what `agent` is.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "add")]
 pub struct IdentityAddCmd {
-    /// comma-separated objects the identity holds (default: none)
-    #[argh(option, default = "String::new()")]
-    pub grants: String,
-
     /// name of the identity
     #[argh(positional)]
     pub name: String,
+
+    /// objects to grant it: names, paths, or `env:NAME`
+    #[argh(positional)]
+    pub grants: Vec<String>,
 }
 
 /// Remove an identity with no identity below it.
@@ -222,7 +224,33 @@ pub struct IdentityRmCmd {
     pub name: String,
 }
 
-/// Show the identity this sandbox runs as and the objects it holds. Outside
+/// Grant objects to an identity: names, paths, or `env:NAME`.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "grant")]
+pub struct IdentityGrantCmd {
+    /// name of the identity
+    #[argh(positional)]
+    pub name: String,
+
+    /// objects to grant
+    #[argh(positional)]
+    pub grants: Vec<String>,
+}
+
+/// Revoke grants from an identity, and from the identities below it.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "revoke")]
+pub struct IdentityRevokeCmd {
+    /// name of the identity
+    #[argh(positional)]
+    pub name: String,
+
+    /// grants to revoke, written as they were granted
+    #[argh(positional)]
+    pub grants: Vec<String>,
+}
+
+/// Show the identity this sandbox runs as and what it is granted. Outside
 /// a run as an identity, print nothing and exit with status 1.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "show")]
@@ -268,13 +296,14 @@ pub struct RunCmd {
     pub no_prompt: bool,
 
     /// run as this identity: the home directory and the shared temporary
-    /// directories are closed except for the paths of the objects it holds,
-    /// and the environment is cut down to a short list plus the objects'
-    /// variables
+    /// directories are closed except for what it is granted, and the
+    /// environment is cut down to a short list plus the variables it is
+    /// granted
     #[argh(option, short = 'i')]
     pub ident: Option<String>,
 
-    /// give this run an object the identity does not hold; may be repeated
+    /// grant an object to this run only: a name, a path, or `env:NAME`; may
+    /// be repeated
     #[argh(option)]
     pub allow: Vec<String>,
 
