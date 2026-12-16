@@ -42,6 +42,18 @@ uninstall:
 check: conformance-native conformance
 .PHONY: check
 
+# The Lean specs of what Chimera promises: every definition, example and
+# proof. They need a Lean toolchain, which elan installs.
+specs:
+	cd specs && lake build
+.PHONY: specs
+
+# The specs as a web site, rendered by Verso, which the first build fetches
+# and compiles. It prints the directory of the pages; open `index.html` in it.
+site:
+	cd specs/site && lake query :literateHtml
+.PHONY: site
+
 clean:
 	cargo clean
 .PHONY: clean

@@ -1,0 +1,5 @@
+name = "specs"
+defaultTargets = ["Chimera"]
+
+[[lean_lib]]
+name = "Chimera"
