@@ -81,8 +81,7 @@ impl Policy {
 
         // The home directory is closed, and so are the places a session
         // keeps its sockets and tokens: the user's runtime directory and the
-        // temporary directories every user shares. So is Chimera's own
-        // state, wherever it lives, which holds every kept filesystem.
+        // temporary directories every user shares.
         let home = real(&home());
         let mut closed = vec![home.clone()];
         let runtime = PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }));
@@ -94,16 +93,23 @@ impl Policy {
                 closed.push(real(tmp));
             }
         }
-        closed.push(real(&filesystems_dir()));
         closed.sort();
         closed.dedup();
 
-        // Open inside them: what the identity holds, the directory the run
-        // starts in, and what a nested `chimera` needs, the store and this
-        // program. Started in the home directory or above it, there is no
-        // project to open.
+        // The store is hidden, so that a run cannot grant itself more by
+        // writing a store `chimera fs apply` would then adopt, and so is
+        // Chimera's state, which holds every kept filesystem, even where a
+        // secret opens the directory around it.
+        let mut hidden = grant.hidden;
+        for path in [Store::path(), filesystems_dir()] {
+            hidden.push(real(&path));
+            hidden.push(path);
+        }
+
+        // Open inside the closed directories: what the identity holds, the
+        // directory the run starts in, and this program. Started in the
+        // home directory or above it, there is no project to open.
         let mut open = grant.open;
-        open.push(real(&Store::path()));
         open.extend(env::current_exe().ok().map(|exe| real(&exe)));
         if let Ok(cwd) = env::current_dir() {
             let cwd = real(&cwd);
@@ -118,7 +124,7 @@ impl Policy {
                 None => name.to_string(),
             },
             granted,
-            hidden: grant.hidden,
+            hidden,
             closed,
             open,
             env: grant.env,

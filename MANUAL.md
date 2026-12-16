@@ -159,7 +159,7 @@ the program as the identity `agent`, and the program then sees:
 | Paths of secrets it does not hold | Do not exist, anywhere, and cannot be created |
 | The rest of your home directory | Does not exist, but new files can be created |
 | The rest of `/tmp`, `/var/tmp` and `/run/user/<uid>` | Does not exist, but new files can be created |
-| The identity store and the `chimera` binary | Visible, so that `chimera` works inside |
+| The identity store and Chimera's kept filesystems | Do not exist, and cannot be created |
 | `/usr`, `/etc` and the rest of the system | Visible, copy-on-write |
 
 Directories on the way to a visible path, such as `~/src` on the way to

@@ -19,7 +19,8 @@
 //! A secret is a path, an environment variable, or both. A run as an
 //! identity sees none of the home directory and almost none of the
 //! environment beyond what the secrets it holds name. The store holds no
-//! secret values, so a sandbox may read it.
+//! secret values: a variable's value comes from the environment a run
+//! starts in.
 
 use std::{
     collections::BTreeMap,
