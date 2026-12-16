@@ -277,10 +277,9 @@ pub struct RunCmd {
     #[argh(option, short = 'i')]
     pub identity: Option<String>,
 
-    /// comma-separated secrets of the identity to keep (default: all it
-    /// holds); `-s ""` keeps none
-    #[argh(option, short = 's')]
-    pub secrets: Option<String>,
+    /// give this run a secret the identity does not hold; may be repeated
+    #[argh(option)]
+    pub allow: Vec<String>,
 
     /// the program and its arguments (default: a shell). Greedy: option
     /// parsing stops at the program token, so the guest's own flags need no `--`

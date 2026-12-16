@@ -155,41 +155,49 @@ impl Store {
         }
     }
 
-    /// The secrets a run as `name` gets. `caller` is what the sandbox the
-    /// run starts from holds, or `None` on the host, where the store says
-    /// what `name` holds. `keep` narrows it to the secrets listed. No run
-    /// gets a secret its caller does not hold.
+    /// The secrets a run as `name` gets: the ones the identity holds and
+    /// the ones in `allow`. `caller` is what the sandbox the run starts
+    /// from holds, or `None` on the host. A run may be allowed only what
+    /// the identity's parent holds, so an identity with no parent, started
+    /// from the host, may be allowed anything. No run gets a secret its
+    /// caller does not hold.
     pub fn granted(
         &self,
         name: &str,
         caller: Option<&[String]>,
-        keep: Option<Vec<String>>,
+        allow: &[String],
     ) -> Result<Vec<String>, String> {
         let configured = self.identities.get(name);
-        let held = match caller {
-            Some(held) => held,
-            None => {
-                &configured
-                    .ok_or(format!(
-                        "unknown identity '{name}' (see {})",
-                        Store::path().display()
-                    ))?
-                    .secrets
-            }
-        };
-        let granted = match (keep, configured) {
-            (Some(list), _) => list,
-            (None, Some(id)) => id.secrets.clone(),
+        let mut granted = match (configured, caller) {
+            (Some(id), _) => id.secrets.clone(),
+            // Inside a run, a name the store lacks starts with nothing.
+            (None, Some(_)) => Vec::new(),
             (None, None) => {
                 return Err(format!(
-                    "'{name}' is not in the store; say which secrets it keeps with -s"
+                    "unknown identity '{name}' (see {})",
+                    Store::path().display()
                 ));
             }
         };
-        self.check_known(&granted)?;
-        check_subset(&granted, held).map_err(|s| {
-            format!("'{name}' cannot have secret '{s}': the caller does not hold it")
-        })?;
+        self.check_known(allow)?;
+        let parent = configured.and_then(|id| id.parent.as_ref());
+        for secret in allow {
+            if let Some(parent) = parent
+                && !self.identities[parent].secrets.contains(secret)
+            {
+                return Err(format!(
+                    "cannot allow '{secret}': '{parent}' does not hold it"
+                ));
+            }
+            if !granted.contains(secret) {
+                granted.push(secret.clone());
+            }
+        }
+        if let Some(held) = caller {
+            check_subset(&granted, held).map_err(|s| {
+                format!("'{name}' cannot have secret '{s}': the caller does not hold it")
+            })?;
+        }
         Ok(granted)
     }
 
@@ -279,6 +287,8 @@ mod tests {
         path = "/keys/ssh"
         [secrets.token]
         env = "TOKEN"
+        [secrets.other]
+        env = "OTHER"
         [identities.me]
         secrets = ["ssh", "token"]
         [identities.agent]
@@ -323,27 +333,41 @@ mod tests {
     #[test]
     fn granted_comes_from_the_store_on_the_host() {
         let s = store(STORE).unwrap();
-        assert_eq!(s.granted("me", None, None).unwrap(), ["ssh", "token"]);
+        assert_eq!(s.granted("me", None, &[]).unwrap(), ["ssh", "token"]);
+        assert_eq!(s.granted("agent", None, &[]).unwrap(), ["token"]);
+        assert!(s.granted("nobody", None, &[]).is_err());
+    }
+
+    #[test]
+    fn a_run_is_allowed_what_the_parent_holds() {
+        let s = store(STORE).unwrap();
         assert_eq!(
-            s.granted("me", None, Some(names("token"))).unwrap(),
+            s.granted("agent", None, &names("ssh")).unwrap(),
+            ["token", "ssh"]
+        );
+        assert_eq!(
+            s.granted("agent", None, &names("token")).unwrap(),
             ["token"]
         );
-        assert!(s.granted("me", None, Some(names(""))).unwrap().is_empty());
-        assert!(s.granted("nobody", None, None).is_err());
-        assert!(s.granted("agent", None, Some(names("ssh"))).is_err());
+        assert!(s.granted("agent", None, &names("other")).is_err());
+        assert!(s.granted("agent", None, &names("nothing")).is_err());
+        assert_eq!(
+            s.granted("me", None, &names("other")).unwrap(),
+            ["ssh", "token", "other"]
+        );
     }
 
     #[test]
     fn granted_never_exceeds_the_caller() {
         let s = store(STORE).unwrap();
         let caller = names("token");
-        assert!(s.granted("me", Some(&caller), None).is_err());
+        assert!(s.granted("me", Some(&caller), &[]).is_err());
         assert_eq!(
-            s.granted("sub", Some(&caller), Some(names("token")))
-                .unwrap(),
+            s.granted("sub", Some(&caller), &names("token")).unwrap(),
             ["token"]
         );
-        assert!(s.granted("sub", Some(&caller), None).is_err());
+        assert!(s.granted("sub", Some(&caller), &[]).unwrap().is_empty());
+        assert!(s.granted("sub", Some(&caller), &names("ssh")).is_err());
     }
 
     #[test]

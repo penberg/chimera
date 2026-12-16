@@ -446,8 +446,8 @@ $ chimera run -i agent
 ```
 
 The shell sees the project and `~/.config/gh`, and `GH_TOKEN`, but not
-`~/.ssh` or anything else in your home directory. `-s` narrows a run further
-to some of the identity's secrets, and `-s ""` keeps none of them.
+`~/.ssh` or anything else in your home directory. `--allow` gives one run a
+secret the identity does not hold, up to what the identity's parent holds.
 `chimera identity show` prints the identity a shell runs as.
 
 ### Clean up
@@ -493,7 +493,7 @@ Options are spelled `--name value`, not `--name=value`.
 | `--unsafe` | | No filesystem at all; the guest mutates the live host. Contradicts `--from`, `--resume`, and `--rm`. |
 | `--no-prompt` | | Leave the started shell's prompt alone instead of badging it. |
 | `-i <identity>` | | Run as an identity from the store: see [Identities and secrets](#identities-and-secrets). Refused with `--unsafe`. |
-| `-s <secret,...>` | all | Keep only these of the identity's secrets; `-s ""` keeps none. Needs `-i`. |
+| `--allow <secret>` | | Give this run a secret the identity does not hold. May be repeated. A run may be allowed only what the identity's parent holds. Needs `-i`. |
 | `--code-cache-size <MiB>` | 256 | Capacity of the translated-code cache. |
 
 `run` exits with the guest's exit status. On exit, a run that branched prints

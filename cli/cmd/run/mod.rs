@@ -49,8 +49,8 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
             None => Backend::default(),
         },
     };
-    if cmd.secrets.is_some() && cmd.identity.is_none() {
-        eprintln!("chimera: -s keeps secrets of an identity; name the identity with -i");
+    if !cmd.allow.is_empty() && cmd.identity.is_none() {
+        eprintln!("chimera: --allow adds secrets to an identity; name the identity with -i");
         return ExitCode::FAILURE;
     }
     if cmd.identity.is_some() && cmd.unsafe_ {
@@ -58,7 +58,7 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
         return ExitCode::FAILURE;
     }
     let mut policy = match &cmd.identity {
-        Some(name) => match Policy::new(name, cmd.secrets.as_deref()) {
+        Some(name) => match Policy::new(name, &cmd.allow) {
             Ok(policy) => Some(policy),
             Err(err) => {
                 eprintln!("chimera: {err}");

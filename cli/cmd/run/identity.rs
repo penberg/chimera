@@ -56,9 +56,9 @@ pub struct Policy {
 }
 
 impl Policy {
-    /// The policy for a run as `name`, keeping only the secrets in `keep`
-    /// when given.
-    pub fn new(name: &str, keep: Option<&str>) -> Result<Self, String> {
+    /// The policy for a run as `name` that is also allowed the secrets in
+    /// `allow`.
+    pub fn new(name: &str, allow: &[String]) -> Result<Self, String> {
         check_name(name).map_err(|e| format!("identity {e}"))?;
         let store = Store::load()?;
         // Inside a run as an identity, what the caller holds is what that
@@ -67,7 +67,7 @@ impl Policy {
         let caller = parent
             .as_ref()
             .map(|_| names(&env::var("CHIMERA_SECRETS").unwrap_or_default()));
-        let granted = store.granted(name, caller.as_deref(), keep.map(names))?;
+        let granted = store.granted(name, caller.as_deref(), allow)?;
         let grant = store.grant(&granted);
         // Chimera passes a variable through; it does not know the value.
         for var in grant.env.iter().filter(|var| env::var_os(var).is_none()) {
