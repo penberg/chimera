@@ -148,12 +148,12 @@ fn keep_only(store: &mut Store, name: &str, keep: impl Fn(&Store, &Grant) -> boo
     identity.grants = kept.iter().map(Grant::to_string).collect();
 }
 
-/// Outside a run as an identity there is nothing to show: stay silent and
-/// let the exit status say so, so that a script can test for it.
+/// Outside a run there is nothing to show: stay silent and let the exit
+/// status say so, so that a script can test for it.
 fn show() -> ExitCode {
-    match env::var("CHIMERA_IDENTITY") {
-        Ok(name) => {
-            let grants = env::var("CHIMERA_GRANTS").unwrap_or_default();
+    match env::var("CHIMERA_GRANTS") {
+        Ok(grants) => {
+            let name = env::var("CHIMERA_IDENTITY").unwrap_or_else(|_| "(unnamed)".into());
             println!("{name}   {}", grants.replace(',', " "));
             ExitCode::SUCCESS
         }

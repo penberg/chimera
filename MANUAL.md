@@ -35,11 +35,10 @@ sandboxed.
 
 `chimera run` confines *filesystem effects*. The guest runs as your user, and
 syscalls the overlay does not virtualize — the network among them — are
-forwarded to the host kernel. On its own, the boundary protects the host's
-files from the guest, not the other way around: the guest can read whatever
-you can. Running it as an [identity](#identities-objects-and-grants) closes
-your home directory and environment to it, except for what the identity is
-granted.
+forwarded to the host kernel. The guest also sees only part of what you
+can: of your home directory, only the directory you started in, and of your
+environment, only a short list. Anything more it must be
+[granted](#identities-objects-and-grants).
 
 ## Quickstart
 
@@ -148,9 +147,8 @@ guest write to it by accident.
 
 ### Identities, objects and grants
 
-`chimera run -i agent` runs the program as the identity `agent`. It sees the
-system, `/usr`, `/etc` and the rest, and the directory you started it in, and
-nothing else of yours, unless it is *granted* more:
+A run sees the system, `/usr`, `/etc` and the rest, and the directory you
+started it in, and nothing else of yours, unless it is *granted* more:
 
 | What | In the run |
 | --- | --- |
@@ -169,8 +167,8 @@ home directory itself, or above it, no directory is opened for it.
 Of the environment, only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`,
 `COLORTERM`, `LANG`, `LC_*`, `TZ`, `PWD`, `TMPDIR`, the `XDG_*_HOME`
 directories, `CHIMERA_CONFIG` and `CHIMERA_BACKEND` pass through, plus the
-variables the run is granted. Chimera adds `CHIMERA_IDENTITY` and
-`CHIMERA_GRANTS`.
+variables the run is granted. Chimera adds `CHIMERA_GRANTS`, and
+`CHIMERA_IDENTITY` for a run as an identity.
 
 A grant names an *object*, and how it is written says which kind:
 
@@ -188,7 +186,8 @@ the directory around it, so `--allow ~` still does not show `~/.ssh` once
 
 An *identity* is a name that holds grants, so that you do not repeat them on
 every run, and its name is its place in a tree: `agent/tests` is a child of
-`agent`, and is granted nothing `agent` is not.
+`agent`, and is granted nothing `agent` is not. A run without `-i` runs as
+no identity and holds only what it is allowed on its command line.
 
 The objects and identities are kept in the *identity store*,
 `~/.config/chimera/config.toml`. It holds names, paths and variable names,
@@ -445,24 +444,31 @@ exactly as if Chimera were not there. It contradicts `--from`, `--resume`, and
 refused and points here. The implicit shell's prompt badge reads `unsafe` so
 the one shell that can cost you the machine is the one that looks different.
 
-### Run as an identity
+### Grant a run more
 
-Name the objects once and give them to an identity:
+A plain `chimera run` sees the directory you started in and the system.
+Allow it more for one run with `--allow`, which may be repeated:
+
+```console
+$ cd ~/src/project
+$ chimera run --allow ~/.cargo --allow env:GH_TOKEN
+```
+
+To keep grants, name the objects once and give them to an identity:
 
 ```console
 $ chimera object add ssh --path ~/.ssh
 $ chimera object add github --path ~/.config/gh --env GH_TOKEN
 $ chimera identity add agent github ~/.cargo
 $ chimera identity add agent/tests ~/.cargo
-$ cd ~/src/project
 $ chimera run -i agent
 ```
 
 The shell sees the project, `~/.config/gh` and `~/.cargo`, and `GH_TOKEN`,
 but not `~/.ssh` or anything else in your home directory. `--allow` adds to
 an identity's grants for one run, up to what the identity above it is
-granted. `chimera identity show` prints the identity a shell runs as and what
-it is granted.
+granted. `chimera identity show` prints who a shell runs as and what it is
+granted.
 
 ### Clean up
 
@@ -507,7 +513,7 @@ Options are spelled `--name value`, not `--name=value`.
 | `--unsafe` | | No filesystem at all; the guest mutates the live host. Contradicts `--from`, `--resume`, and `--rm`. |
 | `--no-prompt` | | Leave the started shell's prompt alone instead of badging it. |
 | `-i`, `--ident <identity>` | | Run as an identity from the store, with its grants: see [Identities, objects and grants](#identities-objects-and-grants). Refused with `--unsafe`. |
-| `--allow <object>` | | Grant this run an object: a name, a path, or `env:NAME`. May be repeated. A run may be allowed only what the identity above its own is granted. Needs `-i`. |
+| `--allow <object>` | | Grant this run an object: a name, a path, or `env:NAME`. May be repeated. A run as an identity may be allowed only what the identity above it is granted. Refused with `--unsafe`. |
 | `--code-cache-size <MiB>` | 256 | Capacity of the translated-code cache. |
 
 `run` exits with the guest's exit status. On exit, a run that branched prints
@@ -629,7 +635,7 @@ Manage the identities in the identity store and their grants.
 | `chimera identity rm <name>` | Remove an identity. Refused while an identity below it exists. |
 | `chimera identity grant <name> <object>...` | Grant objects to an identity: names, paths, or `env:NAME`. Refused for what its parent is not granted. |
 | `chimera identity revoke <name> <object>...` | Revoke grants, written as they were granted, from an identity and from the identities below it. |
-| `chimera identity show` | Print the identity this shell runs as and what it is granted. Outside a run as an identity, print nothing and exit 1. |
+| `chimera identity show` | Print who this shell runs as and what it is granted. Outside a run, print nothing and exit 1. |
 
 ### `chimera version`
 
@@ -644,7 +650,7 @@ cache (`mpk` or `nompk`).
 | `XDG_STATE_HOME` | Overrides where kept filesystems live (see [Files](#files)). |
 | `CHIMERA_CONFIG` | The identity store, instead of `config.toml` under `$XDG_CONFIG_HOME/chimera` or `~/.config/chimera`. |
 | `CHIMERA_IDENTITY` | Set inside a run as an identity: its name. |
-| `CHIMERA_GRANTS` | Set inside a run as an identity: what it is granted, comma-separated. |
+| `CHIMERA_GRANTS` | Set inside a run: what it is granted, comma-separated. |
 
 ### Exit status
 

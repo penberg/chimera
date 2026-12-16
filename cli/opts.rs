@@ -250,8 +250,8 @@ pub struct IdentityRevokeCmd {
     pub grants: Vec<String>,
 }
 
-/// Show the identity this sandbox runs as and what it is granted. Outside
-/// a run as an identity, print nothing and exit with status 1.
+/// Show who this sandbox runs as and what it is granted. Outside a run,
+/// print nothing and exit with status 1.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "show")]
 pub struct IdentityShowCmd {}
@@ -295,10 +295,8 @@ pub struct RunCmd {
     #[argh(switch)]
     pub no_prompt: bool,
 
-    /// run as this identity: the home directory and the shared temporary
-    /// directories are closed except for what it is granted, and the
-    /// environment is cut down to a short list plus the variables it is
-    /// granted
+    /// run as this identity, with what it is granted; without one, the run
+    /// is granted nothing
     #[argh(option, short = 'i')]
     pub ident: Option<String>,
 
