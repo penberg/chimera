@@ -8,9 +8,9 @@
 //! The statics below are the process-wide facts the run loop answers for the
 //! guest in place of the shared libSystem and dyld, whose own answers would
 //! describe Chimera: the executed image's path and name, the entry frame, the
-//! image slide, the main thread's stack bounds, the guest's view of the malloc
-//! zone list, the `atfork` handlers it registered, and the entitlements its
-//! image carries that the kernel will not grant.
+//! image's header address and slide, the main thread's stack bounds, the
+//! guest's view of the malloc zone list, the `atfork` handlers it registered,
+//! and the entitlements its image carries that the kernel will not grant.
 
 use std::{
     os::unix::ffi::OsStrExt,
@@ -40,18 +40,27 @@ pub mod thread;
 /// of that function (see [`ns_get_executable_path`]).
 static EXECUTABLE_PATH: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
+/// The same path, NUL-terminated, in storage whose address is stable:
+/// `_dyld_get_image_name` hands the caller a pointer, not a copy.
+static IMAGE_NAME: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+static IMAGE_NAME_PTR: AtomicU64 = AtomicU64::new(0);
+
 /// The guest program's name — its path's last component, NUL-terminated —
 /// in storage whose address is stable, since `getprogname` hands the caller a
 /// pointer into libSystem's own copy.
 static PROGNAME: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 static PROGNAME_PTR: AtomicU64 = AtomicU64::new(0);
 
-/// The slide applied to the image now running as the guest, so a guest
-/// address reported by the profiler can be turned back into a file offset.
+/// The slide applied to the image now running as the guest, and the address
+/// its Mach header was loaded at. The profiler turns a guest address back into
+/// a file offset with the slide.
 static IMAGE_SLIDE: AtomicU64 = AtomicU64::new(0);
+static IMAGE_HEADER: AtomicU64 = AtomicU64::new(0);
 
-pub fn set_image_slide(slide: u64) {
+/// Record where the image now running as the guest was loaded.
+pub fn set_image(slide: u64, header: u64) {
     IMAGE_SLIDE.store(slide, Ordering::Release);
+    IMAGE_HEADER.store(header, Ordering::Release);
 }
 
 /// The guest main thread's stack — the runtime-allocated mapping it actually
@@ -260,6 +269,11 @@ pub fn image_slide() -> u64 {
 pub fn set_executable_path(path: &Path) {
     *EXECUTABLE_PATH.lock().unwrap() = path.as_os_str().as_bytes().to_vec();
 
+    let mut image_name = IMAGE_NAME.lock().unwrap();
+    *image_name = path.as_os_str().as_bytes().to_vec();
+    image_name.push(0);
+    IMAGE_NAME_PTR.store(image_name.as_ptr() as u64, Ordering::Release);
+
     let mut name = path
         .file_name()
         .unwrap_or(path.as_os_str())
@@ -331,6 +345,48 @@ pub fn ns_get_argv() -> u64 {
 
 pub fn ns_get_argc() -> u64 {
     &GUEST_ARGC as *const AtomicI32 as u64
+}
+
+unsafe extern "C" {
+    fn _dyld_get_image_header(index: u32) -> *const libc::c_void;
+    fn _dyld_get_image_vmaddr_slide(index: u32) -> isize;
+    fn _dyld_get_image_name(index: u32) -> *const libc::c_char;
+}
+
+/// Service the guest's `_NSGetMachExecuteHeader()` and, for image 0, the
+/// `_dyld_get_image_*` queries.
+///
+/// Image 0 is the main executable, and dyld's answer for it is Chimera's, since
+/// Chimera's dyld is the only one that ran. A program that locates its own
+/// segments through these calls, or through libmacho's `getsegbyname` and
+/// `getsectiondata`, which start from `_NSGetMachExecuteHeader`, would
+/// otherwise find Chimera's load commands. Bun's single-file executables look
+/// up their embedded `__BUN` segments this way. Every other index is answered
+/// by the host dyld, whose list holds every library the guest links: the
+/// in-process linker loads them into this process with `dlopen`.
+pub fn ns_get_mach_execute_header() -> u64 {
+    IMAGE_HEADER.load(Ordering::Acquire)
+}
+
+pub fn dyld_get_image_header(index: u32) -> u64 {
+    if index == 0 {
+        return IMAGE_HEADER.load(Ordering::Acquire);
+    }
+    unsafe { _dyld_get_image_header(index) as u64 }
+}
+
+pub fn dyld_get_image_vmaddr_slide(index: u32) -> u64 {
+    if index == 0 {
+        return IMAGE_SLIDE.load(Ordering::Acquire);
+    }
+    unsafe { _dyld_get_image_vmaddr_slide(index) as u64 }
+}
+
+pub fn dyld_get_image_name(index: u32) -> u64 {
+    if index == 0 {
+        return IMAGE_NAME_PTR.load(Ordering::Acquire);
+    }
+    unsafe { _dyld_get_image_name(index) as u64 }
 }
 
 /// Service the guest's `_NSGetExecutablePath(buf, bufsize)`.

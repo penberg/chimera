@@ -127,7 +127,7 @@ pub fn execv(
     )?;
 
     super::set_executable_path(program);
-    super::set_image_slide(image.slide);
+    super::set_image(image.slide, image.mh_addr);
     super::set_guest_args(frame.argc as i32, frame.argv, frame.envp, frame.apple);
     super::set_main_stack(frame.stack.0 as u64, frame.stack.1 as u64);
     let process = Arc::new(Process::new(handler, code_cache_size, backend)?);
@@ -214,7 +214,7 @@ pub fn drive(thread: &mut Thread, mut reason: ExitReason) -> Result<i32, Error> 
                     None
                 };
                 super::set_executable_path(&path);
-                super::set_image_slide(image.slide);
+                super::set_image(image.slide, image.mh_addr);
                 let frame =
                     build_main_frame(&argv, &envp, path.as_os_str().as_bytes(), image.stack_size)?;
                 super::set_guest_args(frame.argc as i32, frame.argv, frame.envp, frame.apple);
