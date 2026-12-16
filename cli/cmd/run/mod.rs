@@ -49,15 +49,15 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
             None => Backend::default(),
         },
     };
-    if !cmd.allow.is_empty() && cmd.identity.is_none() {
-        eprintln!("chimera: --allow adds secrets to an identity; name the identity with -i");
+    if !cmd.allow.is_empty() && cmd.ident.is_none() {
+        eprintln!("chimera: --allow adds objects to an identity; name the identity with -i");
         return ExitCode::FAILURE;
     }
-    if cmd.identity.is_some() && cmd.unsafe_ {
+    if cmd.ident.is_some() && cmd.unsafe_ {
         eprintln!("chimera: --unsafe writes to the live host, which no identity's view can close");
         return ExitCode::FAILURE;
     }
-    let mut policy = match &cmd.identity {
+    let mut policy = match &cmd.ident {
         Some(name) => match Policy::new(name, &cmd.allow) {
             Ok(policy) => Some(policy),
             Err(err) => {
@@ -198,7 +198,7 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     // A run as an identity sees the host through its view, under the
     // change-set, so that it can still create files where it sees none. A
     // second view over the change-set hides what an earlier run that held
-    // a secret may have left at its path.
+    // an object may have left at its path.
     let lower = match &policy {
         Some(p) => Arc::new(View::new(
             host,

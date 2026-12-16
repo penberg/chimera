@@ -1,25 +1,25 @@
-//! The identity store: which secrets exist on this host and which identity
+//! The identity store: which objects exist on this host and which identity
 //! holds which of them.
 //!
 //! ```toml
-//! [secrets.ssh]
+//! [objects.ssh]
 //! path = "~/.ssh"
 //!
-//! [secrets.claude]
+//! [objects.claude]
 //! env = "ANTHROPIC_API_KEY"
 //!
 //! [identities.me]
-//! secrets = ["ssh", "claude"]
+//! grants = ["ssh", "claude"]
 //!
 //! [identities.agent]
 //! parent = "me"
-//! secrets = ["claude"]
+//! grants = ["claude"]
 //! ```
 //!
-//! A secret is a path, an environment variable, or both. A run as an
+//! An object is a path, an environment variable, or both. A run as an
 //! identity sees none of the home directory and almost none of the
-//! environment beyond what the secrets it holds name. The store holds no
-//! secret values: a variable's value comes from the environment a run
+//! environment beyond what the objects it holds name. The store holds no
+//! values: a variable's value comes from the environment a run
 //! starts in.
 
 use std::{
@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Secret {
+pub struct Object {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -45,26 +45,26 @@ pub struct Identity {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     #[serde(default)]
-    pub secrets: Vec<String>,
+    pub grants: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Store {
     #[serde(default)]
-    pub secrets: BTreeMap<String, Secret>,
+    pub objects: BTreeMap<String, Object>,
     #[serde(default)]
     pub identities: BTreeMap<String, Identity>,
 }
 
-/// What a set of secrets lets a run see.
-pub struct Grant {
-    /// The paths of the secrets held, as written and as resolved.
+/// What a set of objects lets a run see.
+pub struct View {
+    /// The paths of the objects held, as written and as resolved.
     pub open: Vec<PathBuf>,
-    /// The paths of the secrets not held. These stay hidden even inside an
+    /// The paths of the objects not held. These stay hidden even inside an
     /// open directory.
     pub hidden: Vec<PathBuf>,
-    /// The environment variables of the secrets held.
+    /// The environment variables of the objects held.
     pub env: Vec<String>,
 }
 
@@ -107,41 +107,41 @@ impl Store {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        for (name, secret) in &self.secrets {
-            check_name(name).map_err(|e| format!("secret {e}"))?;
-            if secret.path.is_none() && secret.env.is_none() {
-                return Err(format!("secret '{name}' has neither a path nor a variable"));
+        for (name, object) in &self.objects {
+            check_name(name).map_err(|e| format!("object {e}"))?;
+            if object.path.is_none() && object.env.is_none() {
+                return Err(format!("object '{name}' has neither a path nor a variable"));
             }
             // A path that can never match would hide nothing, silently.
-            if let Some(p) = &secret.path
+            if let Some(p) = &object.path
                 && (!(p.starts_with('/') || p.starts_with("~/"))
                     || Path::new(p).components().any(|c| c == Component::ParentDir))
             {
                 return Err(format!(
-                    "secret '{name}': path '{p}' must start with / or ~/ and have no '..'"
+                    "object '{name}': path '{p}' must start with / or ~/ and have no '..'"
                 ));
             }
-            if let Some(e) = &secret.env {
+            if let Some(e) = &object.env {
                 let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
                 if e.is_empty()
                     || e.starts_with(|c: char| c.is_ascii_digit())
                     || !e.chars().all(word)
                 {
-                    return Err(format!("secret '{name}': '{e}' is not a variable name"));
+                    return Err(format!("object '{name}': '{e}' is not a variable name"));
                 }
             }
         }
         for (name, id) in &self.identities {
             check_name(name).map_err(|e| format!("identity {e}"))?;
-            self.check_known(&id.secrets)
+            self.check_known(&id.grants)
                 .map_err(|e| format!("identity '{name}': {e}"))?;
             if let Some(parent) = &id.parent {
                 let p = self
                     .identities
                     .get(parent)
                     .ok_or(format!("identity '{name}': unknown parent '{parent}'"))?;
-                check_subset(&id.secrets, &p.secrets).map_err(|s| {
-                    format!("identity '{name}' has secret '{s}' that its parent '{parent}' lacks")
+                check_subset(&id.grants, &p.grants).map_err(|s| {
+                    format!("identity '{name}' has object '{s}' that its parent '{parent}' lacks")
                 })?;
             }
         }
@@ -149,17 +149,17 @@ impl Store {
     }
 
     pub fn check_known(&self, names: &[String]) -> Result<(), String> {
-        match names.iter().find(|n| !self.secrets.contains_key(*n)) {
-            Some(n) => Err(format!("unknown secret '{n}'")),
+        match names.iter().find(|n| !self.objects.contains_key(*n)) {
+            Some(n) => Err(format!("unknown object '{n}'")),
             None => Ok(()),
         }
     }
 
-    /// The secrets a run as `name` gets: the ones the identity holds and
+    /// The objects a run as `name` gets: the ones the identity holds and
     /// the ones in `allow`. `caller` is what the sandbox the run starts
     /// from holds, or `None` on the host. A run may be allowed only what
     /// the identity's parent holds, so an identity with no parent, started
-    /// from the host, may be allowed anything. No run gets a secret its
+    /// from the host, may be allowed anything. No run gets an object its
     /// caller does not hold.
     pub fn granted(
         &self,
@@ -169,7 +169,7 @@ impl Store {
     ) -> Result<Vec<String>, String> {
         let configured = self.identities.get(name);
         let mut granted = match (configured, caller) {
-            (Some(id), _) => id.secrets.clone(),
+            (Some(id), _) => id.grants.clone(),
             // Inside a run, a name the store lacks starts with nothing.
             (None, Some(_)) => Vec::new(),
             (None, None) => {
@@ -181,46 +181,46 @@ impl Store {
         };
         self.check_known(allow)?;
         let parent = configured.and_then(|id| id.parent.as_ref());
-        for secret in allow {
+        for object in allow {
             if let Some(parent) = parent
-                && !self.identities[parent].secrets.contains(secret)
+                && !self.identities[parent].grants.contains(object)
             {
                 return Err(format!(
-                    "cannot allow '{secret}': '{parent}' does not hold it"
+                    "cannot allow '{object}': '{parent}' does not hold it"
                 ));
             }
-            if !granted.contains(secret) {
-                granted.push(secret.clone());
+            if !granted.contains(object) {
+                granted.push(object.clone());
             }
         }
         if let Some(held) = caller {
             check_subset(&granted, held).map_err(|s| {
-                format!("'{name}' cannot have secret '{s}': the caller does not hold it")
+                format!("'{name}' cannot have object '{s}': the caller does not hold it")
             })?;
         }
         Ok(granted)
     }
 
-    pub fn grant(&self, granted: &[String]) -> Grant {
-        let mut grant = Grant {
+    pub fn view(&self, granted: &[String]) -> View {
+        let mut view = View {
             open: Vec::new(),
             hidden: Vec::new(),
             env: Vec::new(),
         };
-        for (name, secret) in &self.secrets {
+        for (name, object) in &self.objects {
             let held = granted.contains(name);
-            if let Some(p) = &secret.path {
+            if let Some(p) = &object.path {
                 if held {
-                    grant.open.extend(expand(p));
+                    view.open.extend(expand(p));
                 } else {
-                    grant.hidden.extend(expand(p));
+                    view.hidden.extend(expand(p));
                 }
             }
-            if let (Some(e), true) = (&secret.env, held) {
-                grant.env.push(e.clone());
+            if let (Some(e), true) = (&object.env, held) {
+                view.env.push(e.clone());
             }
         }
-        grant
+        view
     }
 }
 
@@ -246,7 +246,7 @@ pub fn check_subset<'a>(want: &'a [String], have: &[String]) -> Result<(), &'a s
 
 /// A comma-separated list of names; empty entries are dropped, so `""`
 /// names none.
-pub fn names(list: &str) -> Vec<String> {
+pub fn split_list(list: &str) -> Vec<String> {
     list.split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -259,7 +259,7 @@ pub fn home() -> PathBuf {
 }
 
 /// Expand a leading `~`. A path that leads through symlinks yields both the
-/// path as written and the real file it names, so that a secret covers a
+/// path as written and the real file it names, so that an object covers a
 /// symlink together with its target.
 fn expand(p: &str) -> Vec<PathBuf> {
     let path = match p.strip_prefix("~/") {
@@ -283,29 +283,29 @@ mod tests {
     }
 
     const STORE: &str = r#"
-        [secrets.ssh]
+        [objects.ssh]
         path = "/keys/ssh"
-        [secrets.token]
+        [objects.token]
         env = "TOKEN"
-        [secrets.other]
+        [objects.other]
         env = "OTHER"
         [identities.me]
-        secrets = ["ssh", "token"]
+        grants = ["ssh", "token"]
         [identities.agent]
         parent = "me"
-        secrets = ["token"]
+        grants = ["token"]
     "#;
 
     #[test]
     fn a_child_holds_only_what_its_parent_holds() {
         let err = store(
             r#"
-            [secrets.ssh]
+            [objects.ssh]
             path = "/keys/ssh"
             [identities.me]
             [identities.agent]
             parent = "me"
-            secrets = ["ssh"]
+            grants = ["ssh"]
         "#,
         )
         .err()
@@ -316,16 +316,16 @@ mod tests {
     #[test]
     fn paths_must_be_absolute_without_dot_dot() {
         for path in ["keys", "/a/../b", "~user/x"] {
-            let text = format!("[secrets.s]\npath = \"{path}\"\n");
+            let text = format!("[objects.s]\npath = \"{path}\"\n");
             assert!(store(&text).is_err(), "{path}");
         }
-        assert!(store("[secrets.s]\npath = \"~/.ssh\"\n").is_ok());
+        assert!(store("[objects.s]\npath = \"~/.ssh\"\n").is_ok());
     }
 
     #[test]
     fn env_must_be_a_variable_name() {
         for env in ["", "1X", "A-B"] {
-            let text = format!("[secrets.s]\nenv = \"{env}\"\n");
+            let text = format!("[objects.s]\nenv = \"{env}\"\n");
             assert!(store(&text).is_err(), "{env:?}");
         }
     }
@@ -342,17 +342,17 @@ mod tests {
     fn a_run_is_allowed_what_the_parent_holds() {
         let s = store(STORE).unwrap();
         assert_eq!(
-            s.granted("agent", None, &names("ssh")).unwrap(),
+            s.granted("agent", None, &split_list("ssh")).unwrap(),
             ["token", "ssh"]
         );
         assert_eq!(
-            s.granted("agent", None, &names("token")).unwrap(),
+            s.granted("agent", None, &split_list("token")).unwrap(),
             ["token"]
         );
-        assert!(s.granted("agent", None, &names("other")).is_err());
-        assert!(s.granted("agent", None, &names("nothing")).is_err());
+        assert!(s.granted("agent", None, &split_list("other")).is_err());
+        assert!(s.granted("agent", None, &split_list("nothing")).is_err());
         assert_eq!(
-            s.granted("me", None, &names("other")).unwrap(),
+            s.granted("me", None, &split_list("other")).unwrap(),
             ["ssh", "token", "other"]
         );
     }
@@ -360,24 +360,25 @@ mod tests {
     #[test]
     fn granted_never_exceeds_the_caller() {
         let s = store(STORE).unwrap();
-        let caller = names("token");
+        let caller = split_list("token");
         assert!(s.granted("me", Some(&caller), &[]).is_err());
         assert_eq!(
-            s.granted("sub", Some(&caller), &names("token")).unwrap(),
+            s.granted("sub", Some(&caller), &split_list("token"))
+                .unwrap(),
             ["token"]
         );
         assert!(s.granted("sub", Some(&caller), &[]).unwrap().is_empty());
-        assert!(s.granted("sub", Some(&caller), &names("ssh")).is_err());
+        assert!(s.granted("sub", Some(&caller), &split_list("ssh")).is_err());
     }
 
     #[test]
-    fn grant_opens_held_paths_and_hides_the_rest() {
+    fn a_view_opens_held_paths_and_hides_the_rest() {
         let s = store(STORE).unwrap();
-        let g = s.grant(&names("token"));
+        let g = s.view(&split_list("token"));
         assert!(g.open.is_empty());
         assert_eq!(g.hidden, [PathBuf::from("/keys/ssh")]);
         assert_eq!(g.env, ["TOKEN"]);
-        let g = s.grant(&names("ssh,token"));
+        let g = s.view(&split_list("ssh,token"));
         assert_eq!(g.open, [PathBuf::from("/keys/ssh")]);
         assert!(g.hidden.is_empty());
     }

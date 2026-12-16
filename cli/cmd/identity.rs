@@ -3,7 +3,7 @@
 use std::{env, process::ExitCode};
 
 use crate::{
-    identity::{self, Store, names},
+    identity::{self, Store, split_list},
     opts::{IdentityAction, IdentityAddCmd, IdentityRmCmd},
 };
 
@@ -33,7 +33,7 @@ fn list() -> Result<(), String> {
 fn print_children(store: &Store, parent: Option<&String>, depth: usize) {
     for (name, id) in &store.identities {
         if id.parent.as_ref() == parent {
-            println!("{}{name}: {}", "  ".repeat(depth), id.secrets.join(","));
+            println!("{}{name}: {}", "  ".repeat(depth), id.grants.join(","));
             print_children(store, Some(name), depth + 1);
         }
     }
@@ -42,7 +42,7 @@ fn print_children(store: &Store, parent: Option<&String>, depth: usize) {
 fn add(
     IdentityAddCmd {
         parent,
-        secrets,
+        grants,
         name,
     }: IdentityAddCmd,
 ) -> Result<(), String> {
@@ -52,7 +52,7 @@ fn add(
     }
     let id = identity::Identity {
         parent,
-        secrets: names(&secrets),
+        grants: split_list(&grants),
     };
     store.identities.insert(name, id);
     store.save()
@@ -79,8 +79,8 @@ fn rm(name: &str) -> Result<(), String> {
 fn show() -> ExitCode {
     match env::var("CHIMERA_IDENTITY") {
         Ok(name) => {
-            let secrets = env::var("CHIMERA_SECRETS").unwrap_or_default();
-            println!("{name}: {secrets}");
+            let objects = env::var("CHIMERA_GRANTS").unwrap_or_default();
+            println!("{name}: {objects}");
             ExitCode::SUCCESS
         }
         Err(_) => ExitCode::FAILURE,

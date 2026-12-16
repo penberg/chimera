@@ -20,7 +20,7 @@ pub enum Command {
     Mount(MountCmd),
     Version(VersionCmd),
     Fs(FsCmd),
-    Secret(SecretCmd),
+    Object(ObjectCmd),
     Identity(IdentityCmd),
 }
 
@@ -126,56 +126,56 @@ pub struct FsPruneCmd {
     pub force: bool,
 }
 
-/// Manage the secrets in the identity store: host paths and environment
+/// Manage the objects in the identity store: host paths and environment
 /// variables that a run as an identity sees only if the identity holds them.
 #[derive(FromArgs)]
-#[argh(subcommand, name = "secret")]
-pub struct SecretCmd {
+#[argh(subcommand, name = "object")]
+pub struct ObjectCmd {
     #[argh(subcommand)]
-    pub action: SecretAction,
+    pub action: ObjectAction,
 }
 
-/// `secret` subcommands.
+/// `object` subcommands.
 #[derive(FromArgs)]
 #[argh(subcommand)]
-pub enum SecretAction {
-    List(SecretListCmd),
-    Add(SecretAddCmd),
-    Rm(SecretRmCmd),
+pub enum ObjectAction {
+    List(ObjectListCmd),
+    Add(ObjectAddCmd),
+    Rm(ObjectRmCmd),
 }
 
-/// List the secrets.
+/// List the objects.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "list")]
-pub struct SecretListCmd {}
+pub struct ObjectListCmd {}
 
-/// Add a secret: a path, an environment variable, or both.
+/// Add an object: a path, an environment variable, or both.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "add")]
-pub struct SecretAddCmd {
-    /// file or directory that holds the secret, starting with / or ~/
+pub struct ObjectAddCmd {
+    /// file or directory of the object, starting with / or ~/
     #[argh(option)]
     pub path: Option<String>,
 
-    /// environment variable that holds the secret
+    /// environment variable of the object
     #[argh(option)]
     pub env: Option<String>,
 
-    /// name of the secret
+    /// name of the object
     #[argh(positional)]
     pub name: String,
 }
 
-/// Remove a secret no identity holds.
+/// Remove an object no identity holds.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "rm")]
-pub struct SecretRmCmd {
-    /// name of the secret
+pub struct ObjectRmCmd {
+    /// name of the object
     #[argh(positional)]
     pub name: String,
 }
 
-/// Manage the identities in the identity store and the secrets each holds.
+/// Manage the identities in the identity store and the objects each holds.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "identity")]
 pub struct IdentityCmd {
@@ -202,14 +202,14 @@ pub struct IdentityListCmd {}
 #[derive(FromArgs)]
 #[argh(subcommand, name = "add")]
 pub struct IdentityAddCmd {
-    /// identity this one descends from; it may hold only secrets its parent
+    /// identity this one descends from; it may hold only objects its parent
     /// holds
     #[argh(option)]
     pub parent: Option<String>,
 
-    /// comma-separated secrets the identity holds (default: none)
+    /// comma-separated objects the identity holds (default: none)
     #[argh(option, default = "String::new()")]
-    pub secrets: String,
+    pub grants: String,
 
     /// name of the identity
     #[argh(positional)]
@@ -225,7 +225,7 @@ pub struct IdentityRmCmd {
     pub name: String,
 }
 
-/// Show the identity this sandbox runs as and the secrets it holds. Outside
+/// Show the identity this sandbox runs as and the objects it holds. Outside
 /// a run as an identity, print nothing and exit with status 1.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "show")]
@@ -271,13 +271,13 @@ pub struct RunCmd {
     pub no_prompt: bool,
 
     /// run as this identity: the home directory and the shared temporary
-    /// directories are closed except for the paths of the secrets it holds,
-    /// and the environment is cut down to a short list plus the secrets'
+    /// directories are closed except for the paths of the objects it holds,
+    /// and the environment is cut down to a short list plus the objects'
     /// variables
     #[argh(option, short = 'i')]
-    pub identity: Option<String>,
+    pub ident: Option<String>,
 
-    /// give this run a secret the identity does not hold; may be repeated
+    /// give this run an object the identity does not hold; may be repeated
     #[argh(option)]
     pub allow: Vec<String>,
 
