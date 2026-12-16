@@ -3,10 +3,10 @@
 //!
 //! ```toml
 //! [objects.ssh]
-//! path = "~/.ssh"
+//! path = ["~/.ssh"]
 //!
 //! [objects.claude]
-//! env = "ANTHROPIC_API_KEY"
+//! env = ["ANTHROPIC_API_KEY"]
 //!
 //! [identities.me]
 //! grants = ["ssh", "claude"]
@@ -16,7 +16,7 @@
 //! grants = ["claude"]
 //! ```
 //!
-//! An object is a path, an environment variable, or both. A run as an
+//! An object is a set of host paths and environment variables. A run as an
 //! identity sees none of the home directory and almost none of the
 //! environment beyond what the objects it holds name. The store holds no
 //! values: a variable's value comes from the environment a run
@@ -30,13 +30,13 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Object {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub path: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub env: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -109,26 +109,14 @@ impl Store {
     pub fn validate(&self) -> Result<(), String> {
         for (name, object) in &self.objects {
             check_name(name).map_err(|e| format!("object {e}"))?;
-            if object.path.is_none() && object.env.is_none() {
+            if object.path.is_empty() && object.env.is_empty() {
                 return Err(format!("object '{name}' has neither a path nor a variable"));
             }
-            // A path that can never match would hide nothing, silently.
-            if let Some(p) = &object.path
-                && (!(p.starts_with('/') || p.starts_with("~/"))
-                    || Path::new(p).components().any(|c| c == Component::ParentDir))
-            {
-                return Err(format!(
-                    "object '{name}': path '{p}' must start with / or ~/ and have no '..'"
-                ));
+            for path in &object.path {
+                check_path(path).map_err(|e| format!("object '{name}': {e}"))?;
             }
-            if let Some(e) = &object.env {
-                let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-                if e.is_empty()
-                    || e.starts_with(|c: char| c.is_ascii_digit())
-                    || !e.chars().all(word)
-                {
-                    return Err(format!("object '{name}': '{e}' is not a variable name"));
-                }
+            for var in &object.env {
+                check_var(var).map_err(|e| format!("object '{name}': {e}"))?;
             }
         }
         for (name, id) in &self.identities {
@@ -208,16 +196,12 @@ impl Store {
             env: Vec::new(),
         };
         for (name, object) in &self.objects {
-            let held = granted.contains(name);
-            if let Some(p) = &object.path {
-                if held {
-                    view.open.extend(expand(p));
-                } else {
-                    view.hidden.extend(expand(p));
-                }
-            }
-            if let (Some(e), true) = (&object.env, held) {
-                view.env.push(e.clone());
+            let paths = object.path.iter().flat_map(|p| expand(p));
+            if granted.contains(name) {
+                view.open.extend(paths);
+                view.env.extend(object.env.iter().cloned());
+            } else {
+                view.hidden.extend(paths);
             }
         }
         view
@@ -232,6 +216,28 @@ pub fn check_name(name: &str) -> Result<(), String> {
         return Err(format!(
             "name '{name}' must be letters, digits, '_', '.' or '-', and start with a letter, digit or '_'"
         ));
+    }
+    Ok(())
+}
+
+/// A path that can never match would hide nothing, silently.
+fn check_path(path: &str) -> Result<(), String> {
+    if !(path.starts_with('/') || path.starts_with("~/"))
+        || Path::new(path)
+            .components()
+            .any(|c| c == Component::ParentDir)
+    {
+        return Err(format!(
+            "path '{path}' must start with / or ~/ and have no '..'"
+        ));
+    }
+    Ok(())
+}
+
+fn check_var(var: &str) -> Result<(), String> {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    if var.is_empty() || var.starts_with(|c: char| c.is_ascii_digit()) || !var.chars().all(word) {
+        return Err(format!("'{var}' is not a variable name"));
     }
     Ok(())
 }
@@ -284,11 +290,11 @@ mod tests {
 
     const STORE: &str = r#"
         [objects.ssh]
-        path = "/keys/ssh"
+        path = ["/keys/ssh", "/keys/gpg"]
         [objects.token]
-        env = "TOKEN"
+        env = ["TOKEN", "TOKEN_URL"]
         [objects.other]
-        env = "OTHER"
+        env = ["OTHER"]
         [identities.me]
         grants = ["ssh", "token"]
         [identities.agent]
@@ -301,7 +307,7 @@ mod tests {
         let err = store(
             r#"
             [objects.ssh]
-            path = "/keys/ssh"
+            path = ["/keys/ssh"]
             [identities.me]
             [identities.agent]
             parent = "me"
@@ -316,16 +322,17 @@ mod tests {
     #[test]
     fn paths_must_be_absolute_without_dot_dot() {
         for path in ["keys", "/a/../b", "~user/x"] {
-            let text = format!("[objects.s]\npath = \"{path}\"\n");
+            let text = format!("[objects.s]\npath = [\"/ok\", \"{path}\"]\n");
             assert!(store(&text).is_err(), "{path}");
         }
-        assert!(store("[objects.s]\npath = \"~/.ssh\"\n").is_ok());
+        assert!(store("[objects.s]\npath = [\"~/.ssh\"]\n").is_ok());
+        assert!(store("[objects.s]\n").is_err());
     }
 
     #[test]
     fn env_must_be_a_variable_name() {
         for env in ["", "1X", "A-B"] {
-            let text = format!("[objects.s]\nenv = \"{env}\"\n");
+            let text = format!("[objects.s]\nenv = [\"OK\", \"{env}\"]\n");
             assert!(store(&text).is_err(), "{env:?}");
         }
     }
@@ -376,10 +383,16 @@ mod tests {
         let s = store(STORE).unwrap();
         let g = s.view(&split_list("token"));
         assert!(g.open.is_empty());
-        assert_eq!(g.hidden, [PathBuf::from("/keys/ssh")]);
-        assert_eq!(g.env, ["TOKEN"]);
+        assert_eq!(
+            g.hidden,
+            [PathBuf::from("/keys/ssh"), PathBuf::from("/keys/gpg")]
+        );
+        assert_eq!(g.env, ["TOKEN", "TOKEN_URL"]);
         let g = s.view(&split_list("ssh,token"));
-        assert_eq!(g.open, [PathBuf::from("/keys/ssh")]);
+        assert_eq!(
+            g.open,
+            [PathBuf::from("/keys/ssh"), PathBuf::from("/keys/gpg")]
+        );
         assert!(g.hidden.is_empty());
     }
 }

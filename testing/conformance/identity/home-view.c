@@ -60,8 +60,8 @@ static int prep(const char *self, const char *d) {
     if (copy_self(self, p) != 0) return 6;
     snprintf(p, sizeof p, "%s/config.toml", d);
     if (write_file(p,
-                   "[objects.ssh]\npath = \"~/.ssh\"\n\n"
-                   "[objects.token]\nenv = \"TEST_TOKEN\"\n\n"
+                   "[objects.ssh]\npath = [\"~/.ssh\"]\n\n"
+                   "[objects.token]\nenv = [\"TEST_TOKEN\"]\n\n"
                    "[identities.agent]\ngrants = [\"token\"]\n") != 0)
         return 7;
     return 0;

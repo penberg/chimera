@@ -148,9 +148,10 @@ guest write to it by accident.
 ### Identities, objects and grants
 
 An *object* is something of yours that a program sees only if it is granted
-it: a host path such as `~/.ssh`, an environment variable such as `GH_TOKEN`,
-or both. An *identity* is a name that holds grants of some of them. `chimera run -i agent` runs
-the program as the identity `agent`, and the program then sees:
+it: host paths such as `~/.ssh`, environment variables such as `GH_TOKEN`, or
+both, named once as the one thing you think of them as. An *identity* is a
+name that holds grants of some of them. `chimera run -i agent` runs the
+program as the identity `agent`, and the program then sees:
 
 | What | In the run |
 | --- | --- |
@@ -184,12 +185,12 @@ never values: a variable's value comes from the environment
 `chimera run` starts in.
 
 ```toml
-[objects.ssh]
-path = "~/.ssh"
-
 [objects.github]
-env = "GH_TOKEN"
-path = "~/.config/gh"
+path = ["~/.config/gh"]
+env = ["GH_TOKEN"]
+
+[objects.ssh]
+path = ["~/.ssh"]
 
 [identities.me]
 grants = ["ssh", "github"]
@@ -439,7 +440,7 @@ Name the objects once, then the identities that are granted them:
 
 ```console
 $ chimera object add ssh --path ~/.ssh
-$ chimera object add github --env GH_TOKEN --path ~/.config/gh
+$ chimera object add github --path ~/.config/gh --env GH_TOKEN
 $ chimera identity add agent --grants github
 $ cd ~/src/project
 $ chimera run -i agent
@@ -597,7 +598,7 @@ Manage the objects in the identity store.
 | Command | Description |
 | --- | --- |
 | `chimera object list` | List the objects, with their paths and variables. |
-| `chimera object add <name> [--path <path>] [--env <var>]` | Add an object: a file or directory, starting with `/` or `~/` and with no `..`, a variable, or both. A path that is a symlink covers both the link and its target. |
+| `chimera object add <name> [--path <path>]... [--env <var>]...` | Add an object: files or directories, variables, or both. A path starts with `/` or `~/` and has no `..`; one that is a symlink covers both the link and its target. |
 | `chimera object rm <name>` | Remove an object. Refused while an identity holds it. |
 
 Names of objects and identities are letters, digits, `_`, `.` and `-`, and

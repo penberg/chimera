@@ -74,7 +74,7 @@ impl Policy {
             let object = store
                 .objects
                 .iter()
-                .find(|(_, s)| s.env.as_deref() == Some(var.as_str()))
+                .find(|(_, s)| s.env.contains(var))
                 .map_or("?", |(name, _)| name.as_str());
             eprintln!("chimera: warning: ${var} is not set, so '{object}' has nothing to pass on");
         }

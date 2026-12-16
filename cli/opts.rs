@@ -149,17 +149,18 @@ pub enum ObjectAction {
 #[argh(subcommand, name = "list")]
 pub struct ObjectListCmd {}
 
-/// Add an object: a path, an environment variable, or both.
+/// Add an object: paths, environment variables, or both.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "add")]
 pub struct ObjectAddCmd {
-    /// file or directory of the object, starting with / or ~/
+    /// a file or directory of the object, starting with / or ~/; may be
+    /// repeated
     #[argh(option)]
-    pub path: Option<String>,
+    pub path: Vec<String>,
 
-    /// environment variable of the object
+    /// an environment variable of the object; may be repeated
     #[argh(option)]
-    pub env: Option<String>,
+    pub env: Vec<String>,
 
     /// name of the object
     #[argh(positional)]

@@ -43,7 +43,7 @@ static int prep(const char *self, const char *d) {
     if (system(cmd) != 0) return 5;
     snprintf(p, sizeof p, "%s/config.toml", d);
     if (write_file(p,
-                   "[objects.ssh]\npath = \"~/.ssh\"\n\n"
+                   "[objects.ssh]\npath = [\"~/.ssh\"]\n\n"
                    "[identities.agent]\n",
                    0644) != 0)
         return 6;

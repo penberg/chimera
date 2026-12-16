@@ -25,25 +25,22 @@ pub fn command(action: ObjectAction) -> ExitCode {
 
 fn list() -> Result<(), String> {
     let store = Store::load()?;
+    let width = store.objects.keys().map(String::len).max().unwrap_or(0);
     for (name, object) in &store.objects {
-        let path = object
+        let parts: Vec<String> = object
             .path
-            .as_ref()
-            .map(|p| format!(" path={p}"))
-            .unwrap_or_default();
-        let env = object
-            .env
-            .as_ref()
-            .map(|e| format!(" env={e}"))
-            .unwrap_or_default();
-        println!("{name}{path}{env}");
+            .iter()
+            .cloned()
+            .chain(object.env.iter().map(|v| format!("${v}")))
+            .collect();
+        println!("{name:width$}   {}", parts.join("  "));
     }
     Ok(())
 }
 
 fn add(ObjectAddCmd { path, env, name }: ObjectAddCmd) -> Result<(), String> {
-    if path.is_none() && env.is_none() {
-        return Err("an object needs --path, --env, or both".into());
+    if path.is_empty() && env.is_empty() {
+        return Err("an object needs a --path, an --env, or both".into());
     }
     let mut store = Store::load()?;
     if store.objects.contains_key(&name) {
