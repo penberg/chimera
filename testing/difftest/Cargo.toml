@@ -1,0 +1,17 @@
+[package]
+name = "chimera-difftest"
+version = "0.0.1"
+edition = "2024"
+description = "Checks Chimera's code against its Lean specs on generated cases."
+license = "MIT"
+repository = "https://github.com/penberg/chimera"
+homepage = "https://github.com/penberg/chimera"
+publish = false
+
+[[bin]]
+name = "difftest"
+path = "main.rs"
+
+[dependencies]
+chimera-fs = { path = "../../fs" }
+libc = "0.2"

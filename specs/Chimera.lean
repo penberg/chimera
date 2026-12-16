@@ -36,7 +36,16 @@ installs. From the top of the repository:
 
 ```
 make specs       # check every definition, example and proof
+make difftest    # run the code against the specs on generated cases
 ```
+
+`make specs` proves the theorems, which are about the specs. `make
+difftest` is what ties the Rust to them: it generates hosts and sequences
+of operations, runs each on the real filesystem code over real files and
+on the specs, and stops at the first answer they disagree on: whether
+each operation was done, what the guest sees at the end, and what the
+host holds at the end. It prints the seed of a case that disagrees, and
+the command that runs that case again.
 
 ## Reading the specs
 

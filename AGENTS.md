@@ -16,13 +16,14 @@ The cargo target directory may be shared across worktrees (`scripts/cargo-target
 
 ## Project Layout
 
-Cargo virtual workspace with four member crates:
+Cargo virtual workspace with five member crates:
 
 - `interpose/` — the `chimera-interpose` package: the interposition sandbox, where Chimera stands between the guest and the kernel and sees every system call, by dynamic binary translation or syscall user dispatch. `lib.rs` plus `dispatch.rs`, `elf.rs`, `exec.rs`, `syscall.rs`, `trampoline.rs`, `trampoline.S`, `translate.rs`, and `personality/`, the `SystemCalls` handler that serves a guest's file syscalls from a `chimera-fs` filesystem. Example embedders in `interpose/examples/` (`sandbox/`, `strace/`). The lib name is `chimera`, so consumers write `use chimera::Sandbox` regardless of the package name.
 - `isolate/` — the `chimera-isolate` package (lib name `chimera_isolate`, Linux only): the isolation sandbox, where the guest runs natively, with no system call interposition, in user, mount, PID and IPC namespaces whose root is a `chimera-fs` filesystem served over FUSE. `lib.rs` plus `sys/linux/`: the `supervisor` that serves the root from the host's namespaces and the sandbox's `init`.
 - `fs/` — the `chimera-fs` package (lib name `chimera_fs`): the filesystem — the `Vfs` traits, the `Namespace` resolver, `HostFs`, the copy-on-write `OverlayFs`, the delta format, the `View` that shows only part of a filesystem, and the FUSE bridge in `fuse/`, with the per-host parts under `sys/linux/` and `sys/darwin/`. It depends on no sandbox: the interposition sandbox's `Personality` and the FUSE bridge, which serves both `chimera mount` and the isolation sandbox, are both front ends over it.
 - `cli/` — the `chimera-cli` package: thin front end (`main.rs`, `opts.rs`) producing the `chimera` binary. Intentionally thin — a stable harness for the conformance suite and performance work, not a product surface.
-- `specs/` — the Lean specification of what Chimera promises, each file mirroring the Rust it specifies. `make specs` checks every definition, example and proof; `make site` renders them as a web site with Verso (`specs/site/`).
+- `specs/` — the Lean specification of what Chimera promises, each file mirroring the Rust it specifies. `make specs` checks every definition, example and proof; `make site` renders them as a web site with Verso (`specs/site/`). `ChimeraOracle.lean` is the program that answers for the specs.
+- `testing/difftest/` — the `chimera-difftest` package: `make difftest` runs generated cases on the code and on the specs' oracle, and stops at the first they disagree on. It needs a Lean toolchain.
 - `testing/` — conformance tests, driven by `testing/lit.py` (invokes `target/debug/chimera run`).
 - `research/` — reference papers.
 
