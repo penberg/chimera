@@ -98,9 +98,14 @@ impl Policy {
         }
 
         let view = store.view(&grants)?;
-        // Chimera passes a variable through; it does not know the value.
-        for var in view.env.iter().filter(|var| env::var_os(var).is_none()) {
-            eprintln!("chimera: warning: ${var} is granted but not set");
+        // Chimera passes a variable through; it does not know the value. A
+        // tool names every variable it may use, and needs none of them set.
+        for grant in &grants {
+            if let Grant::Env(var) = grant
+                && env::var_os(var).is_none()
+            {
+                eprintln!("chimera: warning: ${var} is granted but not set");
+            }
         }
 
         // The home directory is closed, and so are the places a session
