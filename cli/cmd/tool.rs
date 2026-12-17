@@ -8,8 +8,8 @@ use std::{
 };
 
 use crate::{
-    identity::{Grant, Store, Tool, expand_one},
     opts::{ToolAction, ToolAddCmd, ToolRmCmd, ToolShowCmd},
+    role::{Grant, Store, Tool, expand_one},
     tools,
 };
 
@@ -219,7 +219,7 @@ fn rm(name: &str) -> Result<(), String> {
     }
     if !known
         && let Some((holder, _)) = store
-            .identities
+            .roles
             .iter()
             .find(|(_, id)| id.grants.iter().any(|g| g == name))
     {

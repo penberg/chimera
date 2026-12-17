@@ -21,7 +21,7 @@ pub enum Command {
     Version(VersionCmd),
     Fs(FsCmd),
     Tool(ToolCmd),
-    Identity(IdentityCmd),
+    Role(RoleCmd),
 }
 
 /// Mount a filesystem's merged view — the live host with the filesystem's
@@ -193,33 +193,33 @@ pub struct ToolRmCmd {
 /// Manage the identities in the identity store and what each is granted.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "identity")]
-pub struct IdentityCmd {
+pub struct RoleCmd {
     #[argh(subcommand)]
-    pub action: IdentityAction,
+    pub action: RoleAction,
 }
 
 /// `identity` subcommands.
 #[derive(FromArgs)]
 #[argh(subcommand)]
-pub enum IdentityAction {
-    List(IdentityListCmd),
-    Add(IdentityAddCmd),
-    Rm(IdentityRmCmd),
-    Grant(IdentityGrantCmd),
-    Revoke(IdentityRevokeCmd),
-    Show(IdentityShowCmd),
+pub enum RoleAction {
+    List(RoleListCmd),
+    Add(RoleAddCmd),
+    Rm(RoleRmCmd),
+    Grant(RoleGrantCmd),
+    Revoke(RoleRevokeCmd),
+    Show(RoleShowCmd),
 }
 
 /// List the identities, each under its parent, with their grants.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "list")]
-pub struct IdentityListCmd {}
+pub struct RoleListCmd {}
 
 /// Add an identity. `agent/tests` is a child of `agent`, and is granted
 /// only what `agent` is.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "add")]
-pub struct IdentityAddCmd {
+pub struct RoleAddCmd {
     /// name of the identity
     #[argh(positional)]
     pub name: String,
@@ -232,7 +232,7 @@ pub struct IdentityAddCmd {
 /// Remove an identity with no identity below it.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "rm")]
-pub struct IdentityRmCmd {
+pub struct RoleRmCmd {
     /// name of the identity
     #[argh(positional)]
     pub name: String,
@@ -241,7 +241,7 @@ pub struct IdentityRmCmd {
 /// Grant tools to an identity, or paths, or `env:NAME`.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "grant")]
-pub struct IdentityGrantCmd {
+pub struct RoleGrantCmd {
     /// name of the identity
     #[argh(positional)]
     pub name: String,
@@ -254,7 +254,7 @@ pub struct IdentityGrantCmd {
 /// Revoke grants from an identity, and from the identities below it.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "revoke")]
-pub struct IdentityRevokeCmd {
+pub struct RoleRevokeCmd {
     /// name of the identity
     #[argh(positional)]
     pub name: String,
@@ -268,7 +268,7 @@ pub struct IdentityRevokeCmd {
 /// print nothing and exit with status 1.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "show")]
-pub struct IdentityShowCmd {}
+pub struct RoleShowCmd {}
 
 /// Run a program.
 #[derive(FromArgs)]
@@ -311,8 +311,8 @@ pub struct RunCmd {
 
     /// run as this identity, with what it is granted; without one, the run
     /// is granted nothing
-    #[argh(option, short = 'i')]
-    pub ident: Option<String>,
+    #[argh(option, long = "ident", short = 'i')]
+    pub role: Option<String>,
 
     /// grant this run only: a tool, a path, or `env:NAME`; may
     /// be repeated

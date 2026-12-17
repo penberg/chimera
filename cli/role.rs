@@ -96,7 +96,7 @@ impl Tool {
 
 #[derive(Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct Identity {
+pub struct Role {
     #[serde(default)]
     pub grants: Vec<String>,
 }
@@ -106,8 +106,8 @@ pub struct Identity {
 pub struct Store {
     #[serde(default)]
     pub tools: BTreeMap<String, Tool>,
-    #[serde(default)]
-    pub identities: BTreeMap<String, Identity>,
+    #[serde(default, rename = "identities")]
+    pub roles: BTreeMap<String, Role>,
     /// The tools Chimera knows without the store.
     #[serde(skip)]
     pub known: BTreeMap<String, Tool>,
@@ -245,18 +245,18 @@ impl Store {
         for (name, tool) in &self.tools {
             tool.validate(name)?;
         }
-        for (name, identity) in &self.identities {
-            check_identity_name(name)?;
+        for (name, role) in &self.roles {
+            check_role_name(name)?;
             let parent = parent_of(name);
             if let Some(parent) = parent
-                && !self.identities.contains_key(parent)
+                && !self.roles.contains_key(parent)
             {
                 return Err(format!(
                     "identity '{name}': no identity '{parent}' above it"
                 ));
             }
             let grants = self
-                .parse_grants(&identity.grants)
+                .parse_grants(&role.grants)
                 .map_err(|e| format!("identity '{name}': {e}"))?;
             if let Some(parent) = parent {
                 let above = self.grants_of(parent)?;
@@ -288,10 +288,10 @@ impl Store {
 
     /// The standing grants of the identity `name`.
     pub fn grants_of(&self, name: &str) -> Result<Vec<Grant>, String> {
-        let identity = self.identities.get(name).ok_or(format!(
+        let role = self.roles.get(name).ok_or(format!(
             "no identity '{name}' (see `chimera identity list`)"
         ))?;
-        self.parse_grants(&identity.grants)
+        self.parse_grants(&role.grants)
     }
 
     /// Whether holding `held` includes `grant`. A tool is included
@@ -409,7 +409,7 @@ pub fn check_name(name: &str) -> Result<(), String> {
 }
 
 /// An identity's name is plain words joined by `/`.
-pub fn check_identity_name(name: &str) -> Result<(), String> {
+pub fn check_role_name(name: &str) -> Result<(), String> {
     name.split('/')
         .try_for_each(check_name)
         .map_err(|e| format!("identity '{name}': {e}"))
@@ -676,13 +676,13 @@ mod tests {
     }
 
     #[test]
-    fn identities_nest_by_name() {
+    fn roles_nest_by_name() {
         assert_eq!(parent_of("a/b/c"), Some("a/b"));
         assert_eq!(parent_of("a"), None);
         assert!(is_at_or_below("a/b", "a"));
         assert!(is_at_or_below("a", "a"));
         assert!(!is_at_or_below("ab", "a"));
-        assert!(check_identity_name("a//b").is_err());
-        assert!(check_identity_name("a/.b").is_err());
+        assert!(check_role_name("a//b").is_err());
+        assert!(check_role_name("a/.b").is_err());
     }
 }
