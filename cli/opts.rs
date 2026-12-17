@@ -21,7 +21,7 @@ pub enum Command {
     Version(VersionCmd),
     Fs(FsCmd),
     Tool(ToolCmd),
-    Identity(IdentityCmd),
+    Role(RoleCmd),
 }
 
 /// Mount a filesystem's merged view — the live host with the filesystem's
@@ -181,7 +181,7 @@ pub struct ToolAddCmd {
     pub name: String,
 }
 
-/// Remove a tool that was added and that no identity is granted.
+/// Remove a tool that was added and that no role is granted.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "rm")]
 pub struct ToolRmCmd {
@@ -190,37 +190,37 @@ pub struct ToolRmCmd {
     pub name: String,
 }
 
-/// Manage the identities in the identity store and what each is granted.
+/// Manage the roles in the config file and what each is granted.
 #[derive(FromArgs)]
-#[argh(subcommand, name = "identity")]
-pub struct IdentityCmd {
+#[argh(subcommand, name = "role")]
+pub struct RoleCmd {
     #[argh(subcommand)]
-    pub action: IdentityAction,
+    pub action: RoleAction,
 }
 
-/// `identity` subcommands.
+/// `role` subcommands.
 #[derive(FromArgs)]
 #[argh(subcommand)]
-pub enum IdentityAction {
-    List(IdentityListCmd),
-    Add(IdentityAddCmd),
-    Rm(IdentityRmCmd),
-    Grant(IdentityGrantCmd),
-    Revoke(IdentityRevokeCmd),
-    Show(IdentityShowCmd),
+pub enum RoleAction {
+    List(RoleListCmd),
+    Add(RoleAddCmd),
+    Rm(RoleRmCmd),
+    Grant(RoleGrantCmd),
+    Revoke(RoleRevokeCmd),
+    Show(RoleShowCmd),
 }
 
-/// List the identities, each under its parent, with their grants.
+/// List the roles, each under its parent, with their grants.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "list")]
-pub struct IdentityListCmd {}
+pub struct RoleListCmd {}
 
-/// Add an identity. `agent/tests` is a child of `agent`, and is granted
+/// Add a role. `agent/tests` is a child of `agent`, and is granted
 /// only what `agent` is.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "add")]
-pub struct IdentityAddCmd {
-    /// name of the identity
+pub struct RoleAddCmd {
+    /// name of the role
     #[argh(positional)]
     pub name: String,
 
@@ -229,20 +229,20 @@ pub struct IdentityAddCmd {
     pub grants: Vec<String>,
 }
 
-/// Remove an identity with no identity below it.
+/// Remove a role with no role below it.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "rm")]
-pub struct IdentityRmCmd {
-    /// name of the identity
+pub struct RoleRmCmd {
+    /// name of the role
     #[argh(positional)]
     pub name: String,
 }
 
-/// Grant tools to an identity, or paths, or `env:NAME`.
+/// Grant tools to a role, or paths, or `env:NAME`.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "grant")]
-pub struct IdentityGrantCmd {
-    /// name of the identity
+pub struct RoleGrantCmd {
+    /// name of the role
     #[argh(positional)]
     pub name: String,
 
@@ -251,11 +251,11 @@ pub struct IdentityGrantCmd {
     pub grants: Vec<String>,
 }
 
-/// Revoke grants from an identity, and from the identities below it.
+/// Revoke grants from a role, and from the roles below it.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "revoke")]
-pub struct IdentityRevokeCmd {
-    /// name of the identity
+pub struct RoleRevokeCmd {
+    /// name of the role
     #[argh(positional)]
     pub name: String,
 
@@ -264,11 +264,11 @@ pub struct IdentityRevokeCmd {
     pub grants: Vec<String>,
 }
 
-/// Show who this sandbox runs as and what it is granted. Outside a run,
+/// Show the role this sandbox runs as and what it is granted. Outside a run,
 /// print nothing and exit with status 1.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "show")]
-pub struct IdentityShowCmd {}
+pub struct RoleShowCmd {}
 
 /// Run a program.
 #[derive(FromArgs)]
@@ -309,10 +309,10 @@ pub struct RunCmd {
     #[argh(switch)]
     pub no_prompt: bool,
 
-    /// run as this identity, with what it is granted; without one, the run
+    /// run as this role, with what it is granted; without one, the run
     /// is granted nothing
-    #[argh(option, short = 'i')]
-    pub ident: Option<String>,
+    #[argh(option, long = "as")]
+    pub role: Option<String>,
 
     /// grant this run only: a tool, a path, or `env:NAME`; may
     /// be repeated

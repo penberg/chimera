@@ -1,5 +1,5 @@
-//! The identity store: the tools on this host that a run may be granted,
-//! and the identities that hold grants of them.
+//! The config file: the tools on this host that a run may be granted,
+//! and the roles that hold grants of them.
 //!
 //! ```toml
 //! [tools.deploy]
@@ -7,10 +7,10 @@
 //! config = ["~/.config/deploy"]
 //! secrets = ["~/.config/deploy/token", "env:DEPLOY_TOKEN"]
 //!
-//! [identities.agent]
+//! [roles.agent]
 //! grants = ["deploy", "claude", "~/.cargo"]
 //!
-//! [identities."agent/tests"]
+//! [roles."agent/tests"]
 //! grants = ["~/.cargo"]
 //! ```
 //!
@@ -18,7 +18,7 @@
 //! of host paths and `env:NAME` variables. Chimera knows some tools
 //! already, such as `claude` above; one in the store replaces the known
 //! tool of the same name. A grant names a tool, or writes out a path or a
-//! variable. An identity's name is its place in a tree, `agent/tests` being
+//! variable. A role's name is its place in a tree, `agent/tests` being
 //! a child of `agent`, and a child holds nothing its parent does not. The
 //! secrets of a tool are hidden from every run that is not granted it, even
 //! inside a path the run is granted; its other parts are ordinary paths.
@@ -96,7 +96,7 @@ impl Tool {
 
 #[derive(Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct Identity {
+pub struct Role {
     #[serde(default)]
     pub grants: Vec<String>,
 }
@@ -107,7 +107,7 @@ pub struct Store {
     #[serde(default)]
     pub tools: BTreeMap<String, Tool>,
     #[serde(default)]
-    pub identities: BTreeMap<String, Identity>,
+    pub roles: BTreeMap<String, Role>,
     /// The tools Chimera knows without the store.
     #[serde(skip)]
     pub known: BTreeMap<String, Tool>,
@@ -201,6 +201,8 @@ impl Store {
             let hint = if text.contains("[objects") {
                 "\nobjects are now tools: write [tools.NAME] with program, config and secrets, \
                  or drop the entry if `chimera tool list` already knows the tool"
+            } else if text.contains("[identities") {
+                "\nidentities are now roles: write [roles.NAME] in place of [identities.NAME]"
             } else {
                 ""
             };
@@ -245,24 +247,22 @@ impl Store {
         for (name, tool) in &self.tools {
             tool.validate(name)?;
         }
-        for (name, identity) in &self.identities {
-            check_identity_name(name)?;
+        for (name, role) in &self.roles {
+            check_role_name(name)?;
             let parent = parent_of(name);
             if let Some(parent) = parent
-                && !self.identities.contains_key(parent)
+                && !self.roles.contains_key(parent)
             {
-                return Err(format!(
-                    "identity '{name}': no identity '{parent}' above it"
-                ));
+                return Err(format!("role '{name}': no role '{parent}' above it"));
             }
             let grants = self
-                .parse_grants(&identity.grants)
-                .map_err(|e| format!("identity '{name}': {e}"))?;
+                .parse_grants(&role.grants)
+                .map_err(|e| format!("role '{name}': {e}"))?;
             if let Some(parent) = parent {
                 let above = self.grants_of(parent)?;
                 if let Some(g) = grants.iter().find(|g| !self.covers(&above, g)) {
                     return Err(format!(
-                        "identity '{name}' is granted '{g}', which '{parent}' is not"
+                        "role '{name}' is granted '{g}', which '{parent}' is not"
                     ));
                 }
             }
@@ -286,12 +286,13 @@ impl Store {
             .collect()
     }
 
-    /// The standing grants of the identity `name`.
+    /// The standing grants of the role `name`.
     pub fn grants_of(&self, name: &str) -> Result<Vec<Grant>, String> {
-        let identity = self.identities.get(name).ok_or(format!(
-            "no identity '{name}' (see `chimera identity list`)"
-        ))?;
-        self.parse_grants(&identity.grants)
+        let role = self
+            .roles
+            .get(name)
+            .ok_or(format!("no role '{name}' (see `chimera role list`)"))?;
+        self.parse_grants(&role.grants)
     }
 
     /// Whether holding `held` includes `grant`. A tool is included
@@ -383,12 +384,12 @@ impl Store {
     }
 }
 
-/// The identity directly above `name`, if it has one.
+/// The role directly above `name`, if it has one.
 pub fn parent_of(name: &str) -> Option<&str> {
     name.rsplit_once('/').map(|(parent, _)| parent)
 }
 
-/// Whether `name` is `above` or one of the identities under it.
+/// Whether `name` is `above` or one of the roles under it.
 pub fn is_at_or_below(name: &str, above: &str) -> bool {
     name == above
         || name
@@ -408,11 +409,11 @@ pub fn check_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// An identity's name is plain words joined by `/`.
-pub fn check_identity_name(name: &str) -> Result<(), String> {
+/// A role's name is plain words joined by `/`.
+pub fn check_role_name(name: &str) -> Result<(), String> {
     name.split('/')
         .try_for_each(check_name)
-        .map_err(|e| format!("identity '{name}': {e}"))
+        .map_err(|e| format!("role '{name}': {e}"))
 }
 
 /// A path that can never match would grant or hide nothing, silently.
@@ -514,9 +515,9 @@ mod tests {
         program = ["/bin/cache"]
         config = ["/cache"]
         secrets = ["/cache/key"]
-        [identities.agent]
+        [roles.agent]
         grants = ["token", "cache", "/data", "env:EXTRA"]
-        [identities."agent/tests"]
+        [roles."agent/tests"]
         grants = ["cache", "/data/fixtures"]
     "#;
 
@@ -529,7 +530,7 @@ mod tests {
 
     fn with_child(grant: &str) -> Result<Store, String> {
         store(&format!(
-            "{STORE}\n[identities.\"agent/x\"]\ngrants = [\"{grant}\"]\n"
+            "{STORE}\n[roles.\"agent/x\"]\ngrants = [\"{grant}\"]\n"
         ))
     }
 
@@ -590,8 +591,8 @@ mod tests {
 
     #[test]
     fn a_child_needs_its_parent() {
-        let err = store("[identities.\"a/b\"]\n").err().unwrap();
-        assert!(err.contains("no identity 'a' above it"), "{err}");
+        let err = store("[roles.\"a/b\"]\n").err().unwrap();
+        assert!(err.contains("no role 'a' above it"), "{err}");
     }
 
     #[test]
@@ -611,7 +612,7 @@ mod tests {
                 assert!(store(&text).is_err(), "{kind} {part}");
             }
         }
-        assert!(store("[identities.agent]\ngrants = [\"nothing\"]\n").is_err());
+        assert!(store("[roles.agent]\ngrants = [\"nothing\"]\n").is_err());
     }
 
     #[test]
@@ -676,13 +677,13 @@ mod tests {
     }
 
     #[test]
-    fn identities_nest_by_name() {
+    fn roles_nest_by_name() {
         assert_eq!(parent_of("a/b/c"), Some("a/b"));
         assert_eq!(parent_of("a"), None);
         assert!(is_at_or_below("a/b", "a"));
         assert!(is_at_or_below("a", "a"));
         assert!(!is_at_or_below("ab", "a"));
-        assert!(check_identity_name("a//b").is_err());
-        assert!(check_identity_name("a/.b").is_err());
+        assert!(check_role_name("a//b").is_err());
+        assert!(check_role_name("a/.b").is_err());
     }
 }

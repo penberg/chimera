@@ -1,4 +1,4 @@
-//! Who a run is and what it is granted: what it sees of the filesystem and
+//! The role of a run and what it is granted: what it sees of the filesystem and
 //! of the environment.
 
 use std::{
@@ -10,7 +10,7 @@ use std::{
 
 use crate::{
     cmd::fs::filesystems_dir,
-    identity::{Grant, Store, home, is_at_or_below, parent_of, split_list},
+    role::{Grant, Store, home, is_at_or_below, parent_of, split_list},
 };
 
 /// The environment every run gets. Anything else must be a variable it is
@@ -40,9 +40,9 @@ const BASE_ENV: &[&str] = &[
 
 /// What a run may see.
 pub struct Policy {
-    /// The identity it runs as; `None` for an unnamed run.
+    /// The role it runs as; `None` for a run without one.
     pub name: Option<String>,
-    /// What it is granted: the identity's standing grants and the run's own.
+    /// What it is granted: the role's standing grants and the run's own.
     pub grants: Vec<Grant>,
     /// Paths that do not exist for it, wherever they are.
     pub hidden: Vec<PathBuf>,
@@ -55,9 +55,9 @@ pub struct Policy {
 }
 
 impl Policy {
-    /// The policy for a run as `ident`, or an unnamed run, that is also
+    /// The policy for a run as `role`, or a run without one, that is also
     /// granted `allow`.
-    pub fn new(ident: Option<&str>, allow: &[String]) -> Result<Self, String> {
+    pub fn new(role: Option<&str>, allow: &[String]) -> Result<Self, String> {
         let store = Store::load()?;
         // Inside a run, the run that starts this one bounds it.
         let caller = env::var("CHIMERA_GRANTS").ok().map(|g| {
@@ -66,23 +66,27 @@ impl Policy {
                 .filter_map(|g| Grant::parse(g).ok())
                 .collect::<Vec<_>>()
         });
-        let caller_name = env::var("CHIMERA_IDENTITY").ok();
-        if let (Some(name), Some(_)) = (ident, &caller) {
+        let caller_name = env::var("CHIMERA_ROLE").ok();
+        if let (Some(name), Some(_)) = (role, &caller) {
             match &caller_name {
                 Some(c) if is_at_or_below(name, c) => {}
                 Some(c) => return Err(format!("this run is '{c}', and '{name}' is not below it")),
-                None => return Err(format!("this run is unnamed, so it cannot run as '{name}'")),
+                None => {
+                    return Err(format!(
+                        "this run has no role, so it cannot run as '{name}'"
+                    ));
+                }
             }
         }
-        let mut grants = match ident {
+        let mut grants = match role {
             Some(name) => store.grants_of(name)?,
             None => Vec::new(),
         };
 
-        // A run may be allowed what the identity above its own is granted:
-        // anything, for an identity at the top of the tree started from the
+        // A run may be allowed what the role above its own is granted:
+        // anything, for a role at the top of the tree started from the
         // host.
-        let above = match ident.and_then(parent_of) {
+        let above = match role.and_then(parent_of) {
             Some(parent) => Some((store.grants_of(parent)?, format!("'{parent}' is"))),
             None => caller.map(|c| (c, "this run is".to_string())),
         };
@@ -152,7 +156,7 @@ impl Policy {
         }
 
         Ok(Policy {
-            name: ident.map(String::from),
+            name: role.map(String::from),
             grants,
             hidden,
             closed,
@@ -168,14 +172,14 @@ impl Policy {
     }
 
     /// The guest's environment: the base list and the granted variables
-    /// from the host's, plus `CHIMERA_GRANTS`, `CHIMERA_IDENTITY` for a
+    /// from the host's, plus `CHIMERA_GRANTS`, `CHIMERA_ROLE` for a
     /// named run, and `ZDOTDIR` pointing at `zdotdir` when given.
     pub fn environment(&self, zdotdir: Option<&Path>) -> Vec<(OsString, OsString)> {
         let mut envs: Vec<(OsString, OsString)> = env::vars_os()
             .filter(|(key, _)| key.to_str().is_some_and(|key| self.passes(key)))
             .collect();
         if let Some(name) = &self.name {
-            envs.push(("CHIMERA_IDENTITY".into(), name.into()));
+            envs.push(("CHIMERA_ROLE".into(), name.into()));
         }
         let grants: Vec<String> = self.grants.iter().map(Grant::to_string).collect();
         envs.push(("CHIMERA_GRANTS".into(), grants.join(",").into()));

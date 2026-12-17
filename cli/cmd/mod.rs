@@ -2,7 +2,7 @@
 //! its code, `main` stays a thin dispatcher, and options live in `opts.rs`.
 
 pub mod fs;
-pub mod identity;
+pub mod role;
 pub mod run;
 pub mod tool;
 pub mod version;

@@ -1,5 +1,5 @@
 // RUN: %cc %s -o %t && rm -rf %t.d && %t prep %t.d
-// RUN: case "%runner" in ""|*--unsafe*) : ;; *) cd %t.d/home/project && HOME=%t.d/home CHIMERA_CONFIG=%t.d/config.toml %runner -i agent ./check check %t.d/home ;; esac
+// RUN: case "%runner" in ""|*--unsafe*) : ;; *) cd %t.d/home/project && HOME=%t.d/home CHIMERA_CONFIG=%t.d/config.toml %runner --as agent ./check check %t.d/home ;; esac
 //
 // The Linux calls that take a path without opening it, inotify_add_watch
 // and name_to_handle_at, see the same view as open and stat: a secret the
@@ -44,7 +44,7 @@ static int prep(const char *self, const char *d) {
     snprintf(p, sizeof p, "%s/config.toml", d);
     if (write_file(p,
                    "[tools.ssh]\nsecrets = [\"~/.ssh\"]\n\n"
-                   "[identities.agent]\n",
+                   "[roles.agent]\n",
                    0644) != 0)
         return 6;
     return 0;

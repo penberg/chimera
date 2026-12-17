@@ -2,8 +2,8 @@
 //! whose upper layer is the session's change-set, so the run leaves the host
 //! untouched.
 
-mod identity;
 mod prompt;
+mod role;
 
 use std::{
     env,
@@ -21,7 +21,7 @@ use chimera_fs::{HostFs, MountFlags, Namespace, OverlayFs, Vfs, View};
 use crate::cmd::fs;
 use crate::opts::{Backend, RunCmd};
 
-use identity::Policy;
+use role::Policy;
 
 /// The shell a run with no program starts: the user's own where the host
 /// names one, otherwise the platform's default.
@@ -51,13 +51,13 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     };
     // Every run but --unsafe sees the host through what it is granted.
     let mut policy = if cmd.unsafe_ {
-        if cmd.ident.is_some() || !cmd.allow.is_empty() {
+        if cmd.role.is_some() || !cmd.allow.is_empty() {
             eprintln!("chimera: --unsafe sees the whole live host; it takes no -i or --allow");
             return ExitCode::FAILURE;
         }
         None
     } else {
-        match Policy::new(cmd.ident.as_deref(), &cmd.allow) {
+        match Policy::new(cmd.role.as_deref(), &cmd.allow) {
             Ok(policy) => Some(policy),
             Err(err) => {
                 eprintln!("chimera: {err}");

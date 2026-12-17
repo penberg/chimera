@@ -9,7 +9,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use crate::identity::{Tool, home, tidy};
+use crate::role::{Tool, home, tidy};
 
 /// Where a tool keeps its parts by default. Its program is also looked up
 /// by name on `PATH`.
