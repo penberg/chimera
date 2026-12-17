@@ -100,6 +100,7 @@ fn add_grants(store: &mut Store, name: &str, grants: &[String]) -> Result<(), St
             added.push(grant);
         }
     }
+    store.view(&[have, added.clone()].concat())?;
     let identity = store
         .identities
         .get_mut(name)

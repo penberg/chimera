@@ -20,7 +20,7 @@ pub enum Command {
     Mount(MountCmd),
     Version(VersionCmd),
     Fs(FsCmd),
-    Object(ObjectCmd),
+    Tool(ToolCmd),
     Identity(IdentityCmd),
 }
 
@@ -126,52 +126,66 @@ pub struct FsPruneCmd {
     pub force: bool,
 }
 
-/// Manage the objects in the identity store: host paths and environment
-/// variables, named once, that a run sees only if it is granted them.
+/// Show the tools on this host that a run can be granted, and add others.
+/// A tool is a program with its configuration and its secrets.
 #[derive(FromArgs)]
-#[argh(subcommand, name = "object")]
-pub struct ObjectCmd {
+#[argh(subcommand, name = "tool")]
+pub struct ToolCmd {
     #[argh(subcommand)]
-    pub action: ObjectAction,
+    pub action: ToolAction,
 }
 
-/// `object` subcommands.
+/// `tool` subcommands.
 #[derive(FromArgs)]
 #[argh(subcommand)]
-pub enum ObjectAction {
-    List(ObjectListCmd),
-    Add(ObjectAddCmd),
-    Rm(ObjectRmCmd),
+pub enum ToolAction {
+    List(ToolListCmd),
+    Show(ToolShowCmd),
+    Add(ToolAddCmd),
+    Rm(ToolRmCmd),
 }
 
-/// List the objects.
+/// List the tools found on this host and the ones added.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "list")]
-pub struct ObjectListCmd {}
+pub struct ToolListCmd {}
 
-/// Add an object: paths, environment variables, or both. Its paths are
-/// hidden from every run that is not granted it.
+/// Show what a run granted a tool can run, use and read.
 #[derive(FromArgs)]
-#[argh(subcommand, name = "add")]
-pub struct ObjectAddCmd {
-    /// a file or directory of the object; may be repeated
-    #[argh(option)]
-    pub path: Vec<String>,
-
-    /// an environment variable of the object; may be repeated
-    #[argh(option)]
-    pub env: Vec<String>,
-
-    /// name of the object
+#[argh(subcommand, name = "show")]
+pub struct ToolShowCmd {
+    /// name of the tool
     #[argh(positional)]
     pub name: String,
 }
 
-/// Remove an object no identity is granted.
+/// Add a tool. Each part is a path or `env:NAME`. Its secrets are hidden
+/// from every run that is not granted it.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "add")]
+pub struct ToolAddCmd {
+    /// a file or directory of the program itself; may be repeated
+    #[argh(option)]
+    pub program: Vec<String>,
+
+    /// a part of its configuration; may be repeated
+    #[argh(option)]
+    pub config: Vec<String>,
+
+    /// a credential it uses; may be repeated
+    #[argh(option)]
+    pub secret: Vec<String>,
+
+    /// name of the tool
+    #[argh(positional)]
+    pub name: String,
+}
+
+/// Remove a tool that was added and that no identity is granted.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "rm")]
-pub struct ObjectRmCmd {
-    /// name of the object
+pub struct ToolRmCmd {
+    /// name of the tool
     #[argh(positional)]
     pub name: String,
 }
@@ -210,7 +224,7 @@ pub struct IdentityAddCmd {
     #[argh(positional)]
     pub name: String,
 
-    /// objects to grant it: names, paths, or `env:NAME`
+    /// what to grant it: tools, paths, or `env:NAME`
     #[argh(positional)]
     pub grants: Vec<String>,
 }
@@ -224,7 +238,7 @@ pub struct IdentityRmCmd {
     pub name: String,
 }
 
-/// Grant objects to an identity: names, paths, or `env:NAME`.
+/// Grant tools to an identity, or paths, or `env:NAME`.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "grant")]
 pub struct IdentityGrantCmd {
@@ -232,7 +246,7 @@ pub struct IdentityGrantCmd {
     #[argh(positional)]
     pub name: String,
 
-    /// objects to grant
+    /// tools, paths, or `env:NAME`
     #[argh(positional)]
     pub grants: Vec<String>,
 }
@@ -300,7 +314,7 @@ pub struct RunCmd {
     #[argh(option, short = 'i')]
     pub ident: Option<String>,
 
-    /// grant an object to this run only: a name, a path, or `env:NAME`; may
+    /// grant this run only: a tool, a path, or `env:NAME`; may
     /// be repeated
     #[argh(option)]
     pub allow: Vec<String>,

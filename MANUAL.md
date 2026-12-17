@@ -38,7 +38,7 @@ syscalls the overlay does not virtualize — the network among them — are
 forwarded to the host kernel. The guest also sees only part of what you
 can: of your home directory, only the directory you started in, and of your
 environment, only a short list. Anything more it must be
-[granted](#identities-objects-and-grants).
+[granted](#identities-tools-and-grants).
 
 ## Quickstart
 
@@ -145,7 +145,7 @@ The *host* is simply the filesystem every other one ultimately descends from.
 It is the only tree that is live and authoritative, and Chimera never lets a
 guest write to it by accident.
 
-### Identities, objects and grants
+### Identities, tools and grants
 
 A run sees the system, `/usr`, `/etc` and the rest, and the directory you
 started it in, and nothing else of yours, unless it is *granted* more:
@@ -154,7 +154,7 @@ started it in, and nothing else of yours, unless it is *granted* more:
 | --- | --- |
 | The directory you started in | Visible, copy-on-write |
 | What the run is granted | Visible, copy-on-write |
-| Named objects it is not granted | Do not exist, anywhere, and cannot be created |
+| Secrets of tools it is not granted | Do not exist, anywhere, and cannot be created |
 | The rest of your home directory | Does not exist, but new files can be created |
 | The rest of `/tmp`, `/var/tmp` and `/run/user/<uid>` | Does not exist, but new files can be created |
 | The identity store and Chimera's kept filesystems | Do not exist, and cannot be created |
@@ -170,46 +170,65 @@ directories, `CHIMERA_CONFIG` and `CHIMERA_BACKEND` pass through, plus the
 variables the run is granted. Chimera adds `CHIMERA_GRANTS`, and
 `CHIMERA_IDENTITY` for a run as an identity.
 
-A grant names an *object*, and how it is written says which kind:
+A grant is one of three things, and how it is written says which:
 
-| Written as | Object |
+| Written as | Grants |
 | --- | --- |
-| A plain word: `github` | A named object from the identity store |
-| Containing `/`, or starting with `~` or `.`: `~/.cargo`, `./data` | A file or directory |
-| `env:NAME`: `env:GH_TOKEN` | An environment variable |
+| A plain word: `claude` | A tool |
+| Containing `/`, or starting with `~` or `.`: `~/src/shared`, `./data` | A file or directory |
+| `env:NAME`: `env:CI` | An environment variable |
 
-A *named object* is a set of paths and variables you think of as one thing,
-such as everything `gh` needs. Naming an object also protects it: its paths
-are hidden from every run that is not granted it by name, even a run granted
-the directory around it, so `--allow ~` still does not show `~/.ssh` once
-`ssh` is an object.
+A *tool* is a program together with what it needs to work, in three parts.
+Each part is a list of paths and `env:NAME` variables:
+
+| Part | Holds | Claude Code's |
+| --- | --- | --- |
+| `program` | The executable and the files it runs from | `~/.local/bin/claude`, `~/.local/share/claude` |
+| `config` | Settings, state and caches | `~/.claude` |
+| `secrets` | Credentials | `~/.claude/.credentials.json`, `env:ANTHROPIC_API_KEY` |
+
+Granting a tool grants all three parts. The difference is in a run that is
+*not* granted the tool: its secrets are hidden even if the run is granted the
+directory around them, so `--allow ~` shows `~/.claude` without the
+credentials in it, and does not show `~/.ssh` at all. A secret cannot be
+granted by its path, only by its tool. Hiding covers files alone: a variable
+reaches a run only when it is granted, but `env:GH_TOKEN` grants it on its
+own.
+
+Chimera knows `aws`, `cargo`, `claude`, `codex`, `docker`, `gcloud`,
+`gemini`, `gh`, `git`, `gpg`, `kubectl`, `npm`, `opencode` and `ssh`, and
+looks for them each time it starts: for the program on `PATH`, with the
+interpreter and package of a script, and for the rest in the places the tool
+uses by default. `chimera tool list` shows what it found. Finding a tool
+grants it to nobody, and the secrets of these tools are hidden whether they
+are found or not. Credentials kept elsewhere, such as in the macOS Keychain
+or a directory named by `GH_CONFIG_DIR`, are not covered.
 
 An *identity* is a name that holds grants, so that you do not repeat them on
 every run, and its name is its place in a tree: `agent/tests` is a child of
 `agent`, and is granted nothing `agent` is not. A run without `-i` runs as
 no identity and holds only what it is allowed on its command line.
 
-The objects and identities are kept in the *identity store*,
+Identities, and tools you add, are kept in the *identity store*,
 `~/.config/chimera/config.toml`. It holds names, paths and variable names,
 never values: a variable's value comes from the environment `chimera run`
 starts in.
 
 ```toml
-[objects.github]
-path = ["~/.config/gh"]
-env = ["GH_TOKEN"]
-
-[objects.ssh]
-path = ["~/.ssh"]
+[tools.deploy]
+program = ["~/bin/deploy"]
+config = ["~/.config/deploy"]
+secrets = ["~/.config/deploy/token", "env:DEPLOY_TOKEN"]
 
 [identities.agent]
-grants = ["github", "~/.cargo"]
+grants = ["claude", "deploy", "~/.cargo"]
 
 [identities."agent/tests"]
 grants = ["~/.cargo"]
 ```
 
-You can edit the store by hand or with `chimera object` and
+A tool in the store replaces the one Chimera knows by the same name.
+You can edit the store by hand or with `chimera tool` and
 `chimera identity`, which rewrite the whole file, so comments in it are lost.
 The same view applies whichever backend runs the program, and files the run
 creates land in its filesystem like any other change.
@@ -454,21 +473,44 @@ $ cd ~/src/project
 $ chimera run --allow ~/.cargo --allow env:GH_TOKEN
 ```
 
-To keep grants, name the objects once and give them to an identity:
+A tool is granted by name, with its configuration and credentials.
+`chimera tool list` shows the ones on your host:
 
 ```console
-$ chimera object add ssh --path ~/.ssh
-$ chimera object add github --path ~/.config/gh --env GH_TOKEN
-$ chimera identity add agent github ~/.cargo
+$ chimera tool list
+claude
+gh
+git
+$ chimera tool show claude
+claude is on this host. A sandbox allowed it can:
+
+  run   claude
+  use   ~/.claude
+  read  ~/.claude/.credentials.json  (secret)
+        ~/.claude.json               (secret)
+
+$ chimera run --allow claude
+$ chimera run --allow claude claude
+```
+
+Add one Chimera does not know with `chimera tool add`:
+
+```console
+$ chimera tool add deploy --program ~/bin/deploy --secret env:DEPLOY_TOKEN
+```
+
+To keep grants, give them to an identity:
+
+```console
+$ chimera identity add agent claude gh ~/.cargo
 $ chimera identity add agent/tests ~/.cargo
 $ chimera run -i agent
 ```
 
-The shell sees the project, `~/.config/gh` and `~/.cargo`, and `GH_TOKEN`,
-but not `~/.ssh` or anything else in your home directory. `--allow` adds to
-an identity's grants for one run, up to what the identity above it is
-granted. `chimera identity show` prints who a shell runs as and what it is
-granted.
+The shell sees the project, Claude Code, `gh` and `~/.cargo`, but not
+`~/.ssh` or anything else in your home directory. `--allow` adds to an
+identity's grants for one run, up to what the identity above it is granted.
+`chimera identity show` prints who a shell runs as and what it is granted.
 
 ### Clean up
 
@@ -512,8 +554,8 @@ Options are spelled `--name value`, not `--name=value`.
 | `--rm` | | Discard the new filesystem when the run exits. Only meaningful when branching; refused with `--resume`, where it would destroy a filesystem you had deliberately kept. |
 | `--unsafe` | | No filesystem at all; the guest mutates the live host. Contradicts `--from`, `--resume`, and `--rm`. |
 | `--no-prompt` | | Leave the started shell's prompt alone instead of badging it. |
-| `-i`, `--ident <identity>` | | Run as an identity from the store, with its grants: see [Identities, objects and grants](#identities-objects-and-grants). Refused with `--unsafe`. |
-| `--allow <object>` | | Grant this run an object: a name, a path, or `env:NAME`. May be repeated. A run as an identity may be allowed only what the identity above it is granted. Refused with `--unsafe`. |
+| `-i`, `--ident <identity>` | | Run as an identity from the store, with its grants: see [Identities, tools and grants](#identities-tools-and-grants). Refused with `--unsafe`. |
+| `--allow <grant>` | | Grant this run a tool, a path, or `env:NAME`. May be repeated. A run as an identity may be allowed only what the identity above it is granted. Refused with `--unsafe`. |
 | `--code-cache-size <MiB>` | 256 | Capacity of the translated-code cache. |
 
 `run` exits with the guest's exit status. On exit, a run that branched prints
@@ -610,17 +652,18 @@ One caveat of the path-keyed view: two hard links to one file report two
 inode numbers (their link counts still agree), so tools that deduplicate by
 inode see them as distinct files.
 
-### `chimera object`
+### `chimera tool`
 
-Manage the named objects in the identity store.
+Show the tools on this host and manage the ones in the identity store.
 
 | Command | Description |
 | --- | --- |
-| `chimera object list` | List the objects, with their paths and variables. |
-| `chimera object add <name> [--path <path>]... [--env <var>]...` | Add an object: files or directories, variables, or both. A path starts with `/`, `~/` or `./` and has no `..`; one that is a symlink covers both the link and its target. |
-| `chimera object rm <name>` | Remove an object. Refused while an identity is granted it. |
+| `chimera tool list` | List the known tools found on this host and the tools added. |
+| `chimera tool show <name>` | Show what a run granted the tool can run, use and read. Files its programs only load, such as an npm package, are granted too but not shown. |
+| `chimera tool add <name> [--program <part>]... [--config <part>]... [--secret <part>]...` | Add a tool. A part is `env:NAME` or a path, which starts with `/`, `~/` or `./` and has no `..`; a path that is a symlink covers both the link and its target. Replaces the known tool of that name. |
+| `chimera tool rm <name>` | Remove a tool that was added. Refused while an identity is granted it, unless Chimera knows a tool of that name. |
 
-Names of objects and identities are letters, digits, `_`, `.` and `-`, and
+Names of tools and identities are letters, digits, `_`, `.` and `-`, and
 start with a letter, digit or `_`; an identity's name may join such names
 with `/`.
 
@@ -631,10 +674,10 @@ Manage the identities in the identity store and their grants.
 | Command | Description |
 | --- | --- |
 | `chimera identity list` | List the identities and their grants, each under its parent. |
-| `chimera identity add <name> [<object>...]` | Add an identity, granted the objects given. `agent/tests` needs `agent`. |
+| `chimera identity add <name> [<grant>...]` | Add an identity with the grants given. `agent/tests` needs `agent`. |
 | `chimera identity rm <name>` | Remove an identity. Refused while an identity below it exists. |
-| `chimera identity grant <name> <object>...` | Grant objects to an identity: names, paths, or `env:NAME`. Refused for what its parent is not granted. |
-| `chimera identity revoke <name> <object>...` | Revoke grants, written as they were granted, from an identity and from the identities below it. |
+| `chimera identity grant <name> <grant>...` | Grant an identity tools, paths, or `env:NAME`. Refused for what its parent is not granted. |
+| `chimera identity revoke <name> <grant>...` | Revoke grants, written as they were granted, from an identity and from the identities below it. |
 | `chimera identity show` | Print who this shell runs as and what it is granted. Outside a run, print nothing and exit 1. |
 
 ### `chimera version`
@@ -671,7 +714,7 @@ Kept filesystems live under `$XDG_STATE_HOME/chimera/fs` (defaulting to
 | `lock` | Coordinates live sessions and removal. |
 
 The identity store is `~/.config/chimera/config.toml` (see
-[Identities, objects and grants](#identities-objects-and-grants)).
+[Identities, tools and grants](#identities-tools-and-grants)).
 
 The change-set encodes deletions and metadata in user extended attributes, so
 the state directory must sit on a filesystem with user-xattr support.

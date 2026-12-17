@@ -2,13 +2,15 @@
 // RUN: case "%runner" in ""|*--unsafe*) : ;; *) cd %t.d/home/project && HOME=%t.d/home CHIMERA_CONFIG=%t.d/config.toml OTHER_VAR=other %runner ./check unnamed %t.d/home ;; esac
 // RUN: case "%runner" in ""|*--unsafe*) : ;; *) cd %t.d/home/project && HOME=%t.d/home CHIMERA_CONFIG=%t.d/config.toml OTHER_VAR=other %runner --allow %t.d/home/other --allow env:OTHER_VAR ./check allowed %t.d/home ;; esac
 // RUN: case "%runner" in ""|*--unsafe*) : ;; *) cd %t.d/home/project && HOME=%t.d/home CHIMERA_CONFIG=%t.d/config.toml %runner --allow %t.d/home ./check home %t.d/home ;; esac
+// RUN: case "%runner" in ""|*--unsafe*) : ;; *) cd %t.d/home/project && HOME=%t.d/home CHIMERA_CONFIG=%t.d/config.toml GH_TOKEN=gh-token %runner --allow gh ./check tool %t.d/home ;; esac
 //
 // A run with no identity is granted nothing: of the home directory it sees
 // only the directory it starts in, and of the environment only a short
 // list. --allow grants it more for that run alone: a path, or a variable
-// written `env:NAME`. A named object stays hidden even when the run is
-// allowed the directory that holds it, here the whole home: naming an
-// object protects it. Natively, and with --unsafe, the runs are skipped.
+// written `env:NAME`. The secrets of a tool stay hidden even when the run
+// is allowed the directory that holds them, here the whole home, whether the
+// tool is in the store or, like gh, one Chimera knows; allowing the tool
+// shows them. Natively, and with --unsafe, the runs are skipped.
 
 #include <errno.h>
 #include <fcntl.h>
@@ -37,12 +39,13 @@ static int copy_self(const char *self, const char *dst) {
     return close(out);
 }
 
-// A home with a project, an unrelated directory and an object's directory.
+// A home with a project, an unrelated directory and a tool's secret.
 // The program lives in the project: the suite's temporary directory is
 // closed to the run.
 static int prep(const char *self, const char *d) {
     char p[4096];
-    const char *dirs[] = {"", "/home", "/home/project", "/home/other", "/home/.ssh"};
+    const char *dirs[] = {"", "/home", "/home/project", "/home/other", "/home/.ssh",
+                          "/home/.config", "/home/.config/gh"};
     for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
         snprintf(p, sizeof p, "%s%s", d, dirs[i]);
         if (mkdir(p, 0755) != 0) return 2;
@@ -51,10 +54,14 @@ static int prep(const char *self, const char *d) {
     if (write_file(p, "other\n") != 0) return 3;
     snprintf(p, sizeof p, "%s/home/.ssh/id", d);
     if (write_file(p, "key\n") != 0) return 4;
+    snprintf(p, sizeof p, "%s/home/.config/gh/config.yml", d);
+    if (write_file(p, "config\n") != 0) return 7;
+    snprintf(p, sizeof p, "%s/home/.config/gh/hosts.yml", d);
+    if (write_file(p, "token\n") != 0) return 8;
     snprintf(p, sizeof p, "%s/home/project/check", d);
     if (copy_self(self, p) != 0) return 5;
     snprintf(p, sizeof p, "%s/config.toml", d);
-    if (write_file(p, "[objects.ssh]\npath = [\"~/.ssh\"]\n") != 0) return 6;
+    if (write_file(p, "[tools.ssh]\nsecrets = [\"~/.ssh\"]\n") != 0) return 6;
     return 0;
 }
 
@@ -92,6 +99,15 @@ static int check(const char *mode, const char *home) {
     if (!strcmp(mode, "home")) {
         if (exists(home, "other/o") != 1) return 40;
         if (exists(home, ".ssh/id") != 0) return 41;
+        if (exists(home, ".config/gh/config.yml") != 1) return 42;
+        if (exists(home, ".config/gh/hosts.yml") != 0) return 43;
+        return 0;
+    }
+    if (!strcmp(mode, "tool")) {
+        if (exists(home, ".config/gh/config.yml") != 1) return 50;
+        if (exists(home, ".config/gh/hosts.yml") != 1) return 51;
+        if (!env_is("GH_TOKEN", "gh-token")) return 52;
+        if (exists(home, "other") != 0) return 53;
         return 0;
     }
     return 1;

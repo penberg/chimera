@@ -39,10 +39,13 @@ impl View {
     /// directories closed except for the `open` paths.
     pub fn new(
         inner: Arc<dyn Vfs>,
-        hidden: Vec<PathBuf>,
+        mut hidden: Vec<PathBuf>,
         closed: Vec<PathBuf>,
         open: Vec<PathBuf>,
     ) -> Self {
+        hidden.sort();
+        // A path sorts right before everything below it.
+        hidden.dedup_by(|path, above| path.starts_with(above));
         View {
             inner,
             rules: Arc::new(Rules {
@@ -235,6 +238,8 @@ impl Vfs for View {
 
 /// The lists a [`View`] decides by, shared with each file it opens.
 struct Rules {
+    /// Sorted, and none below another, so that the only one a path can lie
+    /// under is the last that does not sort after it.
     hidden: Vec<PathBuf>,
     closed: Vec<PathBuf>,
     open: Vec<PathBuf>,
@@ -244,7 +249,8 @@ impl Rules {
     /// Whether the path is out of sight: hidden, or closed and not on the
     /// way to an open path.
     fn masked(&self, path: &Path) -> bool {
-        let hidden = self.hidden.iter().any(|h| path.starts_with(h));
+        let after = self.hidden.partition_point(|h| h.as_path() <= path);
+        let hidden = after > 0 && path.starts_with(&self.hidden[after - 1]);
         let closed = self.closed.iter().any(|c| path != c && path.starts_with(c))
             && !self
                 .open
@@ -560,5 +566,27 @@ mod tests {
             Errno::EACCES
         );
         assert!(!s.path.join("lower/home/new").exists());
+    }
+
+    #[test]
+    fn hidden_paths_are_found_among_their_neighbours() {
+        let s = Scratch::new();
+        let hidden = ["/h/b/c", "/h/b", "/h/a", "/h/b-x", "/h/b", "/h/d/e"];
+        let v = View::new(
+            s.lower(),
+            hidden.map(PathBuf::from).to_vec(),
+            Vec::new(),
+            Vec::new(),
+        );
+        for path in [
+            "/h/a", "/h/a/z", "/h/b", "/h/b/a", "/h/b/c/d", "/h/b/z", "/h/b-x/y", "/h/d/e/f",
+        ] {
+            assert!(v.masked(Path::new(path)), "{path}");
+        }
+        for path in [
+            "/", "/h", "/h/a-x", "/h/b-", "/h/b.c", "/h/c", "/h/d", "/h/d/f", "/z",
+        ] {
+            assert!(!v.masked(Path::new(path)), "{path}");
+        }
     }
 }
