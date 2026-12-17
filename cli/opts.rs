@@ -140,14 +140,24 @@ pub struct ToolCmd {
 #[argh(subcommand)]
 pub enum ToolAction {
     List(ToolListCmd),
+    Show(ToolShowCmd),
     Add(ToolAddCmd),
     Rm(ToolRmCmd),
 }
 
-/// List the tools and the parts of each.
+/// List the tools.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "list")]
 pub struct ToolListCmd {}
+
+/// Show what a run granted a tool can run, use and read.
+#[derive(FromArgs)]
+#[argh(subcommand, name = "show")]
+pub struct ToolShowCmd {
+    /// name of the tool
+    #[argh(positional)]
+    pub name: String,
+}
 
 /// Add a tool. Each part is a path or `env:NAME`. Its secrets are hidden
 /// from every run that is not granted it.

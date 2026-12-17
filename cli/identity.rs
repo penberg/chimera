@@ -60,6 +60,20 @@ impl Tool {
         self.parts().filter_map(|p| p.strip_prefix("env:"))
     }
 
+    /// Whether this host has any of the tool's files.
+    pub fn found(&self) -> bool {
+        self.paths().any(|p| Tool::has(p))
+    }
+
+    /// Whether this host has a part: the path exists, or the variable is
+    /// set.
+    pub fn has(part: &str) -> bool {
+        match part.strip_prefix("env:") {
+            Some(var) => env::var_os(var).is_some(),
+            None => expand_one(part).exists(),
+        }
+    }
+
     pub fn validate(&self, name: &str) -> Result<(), String> {
         check_name(name).map_err(|e| format!("tool {e}"))?;
         if self.parts().next().is_none() {
@@ -405,7 +419,7 @@ pub fn tidy(path: &str) -> String {
 }
 
 /// A path with a leading `~` expanded.
-fn expand_one(p: &str) -> PathBuf {
+pub fn expand_one(p: &str) -> PathBuf {
     match p.strip_prefix('~') {
         Some(rest) => home().join(rest.trim_start_matches('/')),
         None => PathBuf::from(p),

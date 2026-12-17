@@ -469,6 +469,15 @@ once with `chimera tool add`:
 $ chimera tool add claude --program ~/.local/bin/claude \
     --program ~/.local/share/claude --config ~/.claude \
     --secret ~/.claude/.credentials.json --secret ~/.claude.json
+$ chimera tool show claude
+claude is on this host. A sandbox allowed it can:
+
+  run   claude
+  use   ~/.claude
+  read  ~/.claude/.credentials.json  (secret)
+        ~/.claude.json               (secret)
+
+$ chimera run --allow claude
 $ chimera run --allow claude claude
 ```
 
@@ -631,7 +640,8 @@ Manage the tools in the identity store.
 
 | Command | Description |
 | --- | --- |
-| `chimera tool list` | List the tools, with their paths and variables. |
+| `chimera tool list` | List the tools. |
+| `chimera tool show <name>` | Show what a run granted the tool can run, use and read. Files its programs only load, such as an npm package, are granted too but not shown. |
 | `chimera tool add <name> [--program <part>]... [--config <part>]... [--secret <part>]...` | Add a tool. A part is `env:NAME` or a path, which starts with `/`, `~/` or `./` and has no `..`; a path that is a symlink covers both the link and its target. |
 | `chimera tool rm <name>` | Remove a tool. Refused while an identity is granted it. |
 
