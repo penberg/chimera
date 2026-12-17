@@ -305,8 +305,9 @@ impl Store {
     }
 
     /// What a run holding `grants` sees: the paths and variables it is
-    /// granted, without the secrets of every tool it is not.
-    pub fn view(&self, grants: &[Grant]) -> View {
+    /// granted, without the secrets of every tool it is not. Refused if a
+    /// granted path is itself such a secret, since it would stay hidden.
+    pub fn view(&self, grants: &[Grant]) -> Result<View, String> {
         let granted = |name: &str| {
             grants
                 .iter()
@@ -319,23 +320,41 @@ impl Store {
             .filter(|(name, _)| granted(name))
             .flat_map(|(_, tool)| tool.secret_paths().flat_map(|p| expand(p)))
             .collect();
-        let mut view = View {
-            open: self.paths(grants).flat_map(|p| expand(&p)).collect(),
-            hidden: Vec::new(),
-            env: self.vars(grants).collect(),
-        };
+        let held: Vec<(String, Vec<PathBuf>)> = self
+            .paths(grants)
+            .map(|p| {
+                let paths = expand(&p);
+                (p, paths)
+            })
+            .collect();
+        let mut hidden = Vec::new();
         for (name, tool) in &self.tools {
-            if !granted(name) {
-                view.hidden.extend(
-                    tool.secret_paths()
-                        .flat_map(|p| expand(p))
-                        .filter(|secret| !shared.iter().any(|s| secret.starts_with(s))),
-                );
+            if granted(name) {
+                continue;
+            }
+            for secret in tool.secret_paths().flat_map(|p| expand(p)) {
+                if shared.iter().any(|s| secret.starts_with(s)) {
+                    continue;
+                }
+                if let Some((path, _)) = held
+                    .iter()
+                    .find(|(_, paths)| paths.iter().any(|p| p.starts_with(&secret)))
+                {
+                    return Err(format!(
+                        "'{path}' is a secret of the tool '{name}', so grant '{name}' instead"
+                    ));
+                }
+                hidden.push(secret);
             }
         }
-        view.env.sort();
-        view.env.dedup();
-        view
+        let mut env: Vec<String> = self.vars(grants).collect();
+        env.sort();
+        env.dedup();
+        Ok(View {
+            open: held.into_iter().flat_map(|(_, paths)| paths).collect(),
+            hidden,
+            env,
+        })
     }
 }
 
@@ -573,14 +592,14 @@ mod tests {
     #[test]
     fn a_view_opens_what_is_granted_and_hides_other_secrets() {
         let s = store(STORE).unwrap();
-        let v = s.view(&grants("token,/data"));
+        let v = s.view(&grants("token,/data")).unwrap();
         assert_eq!(v.open, [PathBuf::from("/data")]);
         assert_eq!(
             v.hidden,
             [PathBuf::from("/cache/key"), PathBuf::from("/keys/ssh")]
         );
         assert_eq!(v.env, ["TOKEN"]);
-        let v = s.view(&grants("cache,env:X"));
+        let v = s.view(&grants("cache,env:X")).unwrap();
         assert_eq!(
             v.open,
             ["/bin/cache", "/cache", "/cache/key"].map(PathBuf::from)
@@ -590,13 +609,25 @@ mod tests {
     }
 
     #[test]
+    fn a_secret_is_granted_by_its_tool_and_not_by_its_path() {
+        let s = store(STORE).unwrap();
+        for path in ["/keys/ssh", "/keys/ssh/id"] {
+            let err = s.view(&grants(path)).err().unwrap();
+            assert!(err.contains("grant 'ssh' instead"), "{err}");
+        }
+        assert!(s.view(&grants("ssh,/keys/ssh/id")).is_ok());
+        let v = s.view(&grants("/keys")).unwrap();
+        assert!(v.hidden.contains(&PathBuf::from("/keys/ssh")));
+    }
+
+    #[test]
     fn a_secret_two_tools_share_is_shown_by_either() {
         let s = store(&format!(
             "{STORE}\n[tools.git]\nsecrets = [\"/keys/ssh\"]\n"
         ))
         .unwrap();
         for tool in ["git", "ssh"] {
-            let v = s.view(&grants(tool));
+            let v = s.view(&grants(tool)).unwrap();
             assert_eq!(v.hidden, [PathBuf::from("/cache/key")], "{tool}");
         }
     }

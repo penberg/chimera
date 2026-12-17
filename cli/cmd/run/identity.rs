@@ -97,7 +97,7 @@ impl Policy {
             }
         }
 
-        let view = store.view(&grants);
+        let view = store.view(&grants)?;
         // Chimera passes a variable through; it does not know the value.
         for var in view.env.iter().filter(|var| env::var_os(var).is_none()) {
             eprintln!("chimera: warning: ${var} is granted but not set");

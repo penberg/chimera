@@ -190,7 +190,8 @@ Each part is a list of paths and `env:NAME` variables:
 Granting a tool grants all three parts. The difference is in a run that is
 *not* granted the tool: its secrets are hidden even if the run is granted the
 directory around them, so once `claude` is a tool, `--allow ~` shows
-`~/.claude` without the credentials in it. Hiding covers files alone: a variable
+`~/.claude` without the credentials in it. A secret cannot be
+granted by its path, only by its tool. Hiding covers files alone: a variable
 reaches a run only when it is granted, but `env:GH_TOKEN` grants it on its
 own.
 
