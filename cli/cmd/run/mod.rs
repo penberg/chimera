@@ -201,8 +201,8 @@ pub fn run(mut cmd: RunCmd) -> ExitCode {
     }
     // A run sees the host through its view, under the change-set, so that
     // it can still create files where it sees none. A second view over the
-    // change-set hides what an earlier run granted an object may have left
-    // at its path.
+    // change-set hides what an earlier run granted a tool may have left at
+    // the paths of its secrets.
     let lower = match &policy {
         Some(p) => Arc::new(View::new(
             host,

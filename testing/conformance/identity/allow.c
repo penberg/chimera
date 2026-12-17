@@ -6,9 +6,8 @@
 // A run with no identity is granted nothing: of the home directory it sees
 // only the directory it starts in, and of the environment only a short
 // list. --allow grants it more for that run alone: a path, or a variable
-// written `env:NAME`. A named object stays hidden even when the run is
-// allowed the directory that holds it, here the whole home: naming an
-// object protects it. Natively, and with --unsafe, the runs are skipped.
+// written `env:NAME`. The secrets of a tool stay hidden even when the run
+// is allowed the directory that holds them, here the whole home. Natively, and with --unsafe, the runs are skipped.
 
 #include <errno.h>
 #include <fcntl.h>
@@ -37,7 +36,7 @@ static int copy_self(const char *self, const char *dst) {
     return close(out);
 }
 
-// A home with a project, an unrelated directory and an object's directory.
+// A home with a project, an unrelated directory and a tool's secret.
 // The program lives in the project: the suite's temporary directory is
 // closed to the run.
 static int prep(const char *self, const char *d) {
@@ -54,7 +53,7 @@ static int prep(const char *self, const char *d) {
     snprintf(p, sizeof p, "%s/home/project/check", d);
     if (copy_self(self, p) != 0) return 5;
     snprintf(p, sizeof p, "%s/config.toml", d);
-    if (write_file(p, "[objects.ssh]\npath = [\"~/.ssh\"]\n") != 0) return 6;
+    if (write_file(p, "[tools.ssh]\nsecrets = [\"~/.ssh\"]\n") != 0) return 6;
     return 0;
 }
 

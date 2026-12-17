@@ -2,7 +2,7 @@
 // RUN: case "%runner" in ""|*--unsafe*) : ;; *) cd %t.d/home/project && HOME=%t.d/home CHIMERA_CONFIG=%t.d/config.toml %runner -i agent ./check check %t.d/home ;; esac
 //
 // The Linux calls that take a path without opening it, inotify_add_watch
-// and name_to_handle_at, see the same view as open and stat: an object the
+// and name_to_handle_at, see the same view as open and stat: a secret the
 // run is not granted does not exist for them either, while the directory
 // the run started in does.
 
@@ -43,7 +43,7 @@ static int prep(const char *self, const char *d) {
     if (system(cmd) != 0) return 5;
     snprintf(p, sizeof p, "%s/config.toml", d);
     if (write_file(p,
-                   "[objects.ssh]\npath = [\"~/.ssh\"]\n\n"
+                   "[tools.ssh]\nsecrets = [\"~/.ssh\"]\n\n"
                    "[identities.agent]\n",
                    0644) != 0)
         return 6;

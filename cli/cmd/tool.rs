@@ -1,4 +1,4 @@
-//! The `object` command: manage the objects in the identity store.
+//! The `tool` command: manage the tools in the identity store.
 
 use std::process::ExitCode;
 
@@ -7,7 +7,7 @@ use crate::{
     opts::{ToolAction, ToolAddCmd, ToolRmCmd},
 };
 
-/// Entry point for `chimera object`.
+/// Entry point for `chimera tool`.
 pub fn command(action: ToolAction) -> ExitCode {
     let result = match action {
         ToolAction::List(_) => list(),
@@ -27,36 +27,51 @@ fn list() -> Result<(), String> {
     let store = Store::load()?;
     let width = store.tools.keys().map(String::len).max().unwrap_or(0);
     for (name, tool) in &store.tools {
-        let parts: Vec<String> = tool
-            .path
-            .iter()
-            .cloned()
-            .chain(tool.env.iter().map(|v| format!("${v}")))
+        let parts: Vec<String> = [&tool.program, &tool.config, &tool.secrets]
+            .into_iter()
+            .flatten()
+            .map(|p| match p.strip_prefix("env:") {
+                Some(var) => format!("${var}"),
+                None => p.clone(),
+            })
             .collect();
         println!("{name:width$}   {}", parts.join("  "));
     }
     Ok(())
 }
 
-fn add(ToolAddCmd { path, env, name }: ToolAddCmd) -> Result<(), String> {
-    if path.is_empty() && env.is_empty() {
-        return Err("an object needs a --path, an --env, or both".into());
-    }
+fn add(cmd: ToolAddCmd) -> Result<(), String> {
+    let ToolAddCmd {
+        name,
+        program,
+        config,
+        secret,
+    } = cmd;
     let mut store = Store::load()?;
     if store.tools.contains_key(&name) {
-        return Err(format!("object '{name}' already exists"));
+        return Err(format!("tool '{name}' already exists"));
     }
-    // Paths are written as they are granted: a relative one is taken
-    // against the current directory.
-    let path = path
-        .iter()
-        .map(|p| match Grant::parse(p)? {
-            Grant::Path(p) => Ok(p),
-            _ => Err(format!("'{p}' is not a path: start it with /, ~/ or ./")),
-        })
-        .collect::<Result<_, String>>()?;
-    store.tools.insert(name, Tool { path, env });
+    let tool = Tool {
+        program: parts(&program)?,
+        config: parts(&config)?,
+        secrets: parts(&secret)?,
+    };
+    store.tools.insert(name, tool);
     store.save()
+}
+
+/// Parts are written as they are granted: a relative path is taken against
+/// the current directory.
+fn parts(texts: &[String]) -> Result<Vec<String>, String> {
+    texts
+        .iter()
+        .map(|text| match Grant::parse(text)? {
+            Grant::Named(_) => Err(format!(
+                "'{text}' is neither a path, which starts with /, ~/ or ./, nor env:NAME"
+            )),
+            part => Ok(part.to_string()),
+        })
+        .collect()
 }
 
 fn rm(name: &str) -> Result<(), String> {
@@ -66,11 +81,11 @@ fn rm(name: &str) -> Result<(), String> {
         .iter()
         .find(|(_, id)| id.grants.iter().any(|g| g == name))
     {
-        return Err(format!("object '{name}' is granted to identity '{holder}'"));
+        return Err(format!("tool '{name}' is granted to identity '{holder}'"));
     }
     store
         .tools
         .remove(name)
-        .ok_or(format!("no object '{name}'"))?;
+        .ok_or(format!("no tool '{name}'"))?;
     store.save()
 }

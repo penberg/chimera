@@ -1,29 +1,27 @@
-//! The identity store: the objects on this host that a run may be granted,
+//! The identity store: the tools on this host that a run may be granted,
 //! and the identities that hold grants of them.
 //!
 //! ```toml
-//! [objects.github]
-//! path = ["~/.config/gh"]
-//! env = ["GH_TOKEN"]
-//!
-//! [objects.ssh]
-//! path = ["~/.ssh"]
+//! [tools.deploy]
+//! program = ["~/bin/deploy"]
+//! config = ["~/.config/deploy"]
+//! secrets = ["~/.config/deploy/token", "env:DEPLOY_TOKEN"]
 //!
 //! [identities.agent]
-//! grants = ["github", "~/.cargo"]
+//! grants = ["deploy", "~/.cargo"]
 //!
 //! [identities."agent/tests"]
 //! grants = ["~/.cargo"]
 //! ```
 //!
-//! An object is a set of host paths and environment variables, named once.
-//! A grant names an object, or writes one out: a path, or `env:NAME` for a
+//! A tool is a program with its configuration and its secrets, each a list
+//! of host paths and `env:NAME` variables. A grant names a tool, or writes out a path or a
 //! variable. An identity's name is its place in a tree, `agent/tests` being
 //! a child of `agent`, and a child holds nothing its parent does not. The
-//! paths of a named object are hidden from every run that is not granted
-//! it, even inside a path the run is granted, so naming an object protects
-//! it. The store holds no values: a variable's value comes from the
-//! environment a run starts in.
+//! secrets of a tool are hidden from every run that is not granted it, even
+//! inside a path the run is granted; its other parts are ordinary paths.
+//! The store holds no values: a variable's value comes from the environment
+//! a run starts in.
 
 use std::{
     collections::BTreeMap,
@@ -37,9 +35,45 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct Tool {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub path: Vec<String>,
+    pub program: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub env: Vec<String>,
+    pub config: Vec<String>,
+    /// Hidden from every run that is not granted the tool.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<String>,
+}
+
+impl Tool {
+    fn parts(&self) -> impl Iterator<Item = &String> {
+        self.program.iter().chain(&self.config).chain(&self.secrets)
+    }
+
+    fn paths(&self) -> impl Iterator<Item = &String> {
+        self.parts().filter(|p| !p.starts_with("env:"))
+    }
+
+    fn secret_paths(&self) -> impl Iterator<Item = &String> {
+        self.secrets.iter().filter(|p| !p.starts_with("env:"))
+    }
+
+    fn vars(&self) -> impl Iterator<Item = &str> {
+        self.parts().filter_map(|p| p.strip_prefix("env:"))
+    }
+
+    pub fn validate(&self, name: &str) -> Result<(), String> {
+        check_name(name).map_err(|e| format!("tool {e}"))?;
+        if self.parts().next().is_none() {
+            return Err(format!(
+                "tool '{name}' has no program, configuration or secret"
+            ));
+        }
+        self.parts()
+            .try_for_each(|part| match part.strip_prefix("env:") {
+                Some(var) => check_var(var),
+                None => check_path(part),
+            })
+            .map_err(|e| format!("tool '{name}': {e}"))
+    }
 }
 
 #[derive(Deserialize, Serialize, Default)]
@@ -52,7 +86,7 @@ pub struct Identity {
 #[derive(Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Store {
-    #[serde(default, rename = "objects")]
+    #[serde(default)]
     pub tools: BTreeMap<String, Tool>,
     #[serde(default)]
     pub identities: BTreeMap<String, Identity>,
@@ -61,7 +95,7 @@ pub struct Store {
 /// What a grant names, decided by how it is written.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Grant {
-    /// A plain word: an object in the store.
+    /// A plain word: a tool.
     Named(String),
     /// Contains a `/` or starts with `~` or `.`: a path.
     Path(String),
@@ -95,7 +129,7 @@ impl Grant {
             }
             return Ok(Grant::Path(path));
         }
-        check_name(text).map_err(|e| format!("object {e}"))?;
+        check_name(text).map_err(|e| format!("tool {e}"))?;
         Ok(Grant::Named(text.to_string()))
     }
 }
@@ -114,7 +148,7 @@ impl fmt::Display for Grant {
 pub struct View {
     /// The paths it is granted, as written and as resolved.
     pub open: Vec<PathBuf>,
-    /// The paths of the named objects it is not granted. These stay hidden
+    /// The secret paths of the tools it is not granted. These stay hidden
     /// even inside a granted path.
     pub hidden: Vec<PathBuf>,
     /// The environment variables it is granted.
@@ -142,7 +176,14 @@ impl Store {
             Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
-        let store: Store = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let store: Store = toml::from_str(&text).map_err(|e| {
+            let hint = if text.contains("[objects") {
+                "\nobjects are now tools: write [tools.NAME] with program, config and secrets"
+            } else {
+                ""
+            };
+            format!("{}: {e}{hint}", path.display())
+        })?;
         store.validate()?;
         Ok(store)
     }
@@ -161,16 +202,7 @@ impl Store {
 
     pub fn validate(&self) -> Result<(), String> {
         for (name, tool) in &self.tools {
-            check_name(name).map_err(|e| format!("object {e}"))?;
-            if tool.path.is_empty() && tool.env.is_empty() {
-                return Err(format!("object '{name}' has neither a path nor a variable"));
-            }
-            for path in &tool.path {
-                check_path(path).map_err(|e| format!("object '{name}': {e}"))?;
-            }
-            for var in &tool.env {
-                check_var(var).map_err(|e| format!("object '{name}': {e}"))?;
-            }
+            tool.validate(name)?;
         }
         for (name, identity) in &self.identities {
             check_identity_name(name)?;
@@ -197,7 +229,7 @@ impl Store {
         Ok(())
     }
 
-    /// Read grants as written, each naming a known object if it names one.
+    /// Read grants as written, each naming a tool that exists if it names one.
     pub fn parse_grants(&self, texts: &[String]) -> Result<Vec<Grant>, String> {
         texts
             .iter()
@@ -205,7 +237,7 @@ impl Store {
                 let grant = Grant::parse(text)?;
                 match &grant {
                     Grant::Named(name) if !self.tools.contains_key(name) => {
-                        Err(format!("no object '{name}' (see `chimera object list`)"))
+                        Err(format!("no tool '{name}' (see `chimera tool list`)"))
                     }
                     _ => Ok(grant),
                 }
@@ -221,10 +253,10 @@ impl Store {
         self.parse_grants(&identity.grants)
     }
 
-    /// Whether holding `held` includes `grant`. A named object is included
-    /// only by its own name: its paths are hidden from any run not granted
+    /// Whether holding `held` includes `grant`. A tool is included
+    /// only by its own name: its secrets are hidden from any run not granted
     /// it, whatever paths that run holds. A path is included by a path, or
-    /// an object's path, it lies under, and a variable by the same variable.
+    /// a tool's path, it lies under, and a variable by the same variable.
     pub fn covers(&self, held: &[Grant], grant: &Grant) -> bool {
         match grant {
             Grant::Named(_) => held.contains(grant),
@@ -239,7 +271,10 @@ impl Store {
     fn paths<'a>(&'a self, held: &'a [Grant]) -> impl Iterator<Item = String> + 'a {
         held.iter().flat_map(move |g| match g {
             Grant::Path(path) => vec![path.clone()],
-            Grant::Named(name) => self.tools.get(name).map_or(Vec::new(), |t| t.path.clone()),
+            Grant::Named(name) => self
+                .tools
+                .get(name)
+                .map_or(Vec::new(), |t| t.paths().cloned().collect()),
             Grant::Env(_) => Vec::new(),
         })
     }
@@ -247,13 +282,16 @@ impl Store {
     fn vars<'a>(&'a self, held: &'a [Grant]) -> impl Iterator<Item = String> + 'a {
         held.iter().flat_map(move |g| match g {
             Grant::Env(var) => vec![var.clone()],
-            Grant::Named(name) => self.tools.get(name).map_or(Vec::new(), |t| t.env.clone()),
+            Grant::Named(name) => self
+                .tools
+                .get(name)
+                .map_or(Vec::new(), |t| t.vars().map(String::from).collect()),
             Grant::Path(_) => Vec::new(),
         })
     }
 
     /// What a run holding `grants` sees: the paths and variables it is
-    /// granted, and the paths of every named object it is not.
+    /// granted, without the secrets of every tool it is not.
     pub fn view(&self, grants: &[Grant]) -> View {
         let mut view = View {
             open: self.paths(grants).flat_map(|p| expand(&p)).collect(),
@@ -262,7 +300,8 @@ impl Store {
         };
         for (name, tool) in &self.tools {
             if !grants.contains(&Grant::Named(name.clone())) {
-                view.hidden.extend(tool.path.iter().flat_map(|p| expand(p)));
+                view.hidden
+                    .extend(tool.secret_paths().flat_map(|p| expand(p)));
             }
         }
         view.env.sort();
@@ -341,7 +380,7 @@ pub fn home() -> PathBuf {
 /// A path as a grant keeps it: without `.` components or doubled slashes,
 /// and under the home directory written with `~`, so that the store reads
 /// the same whoever expanded the `~` first, the shell or Chimera.
-fn tidy(path: &str) -> String {
+pub fn tidy(path: &str) -> String {
     let (tilde, rest) = match path.strip_prefix('~') {
         Some(rest) => (true, rest),
         None => (false, path),
@@ -394,12 +433,14 @@ mod tests {
     }
 
     const STORE: &str = r#"
-        [objects.ssh]
-        path = ["/keys/ssh"]
-        [objects.token]
-        env = ["TOKEN"]
-        [objects.cache]
-        path = ["/cache"]
+        [tools.ssh]
+        secrets = ["/keys/ssh"]
+        [tools.token]
+        secrets = ["env:TOKEN"]
+        [tools.cache]
+        program = ["/bin/cache"]
+        config = ["/cache"]
+        secrets = ["/cache/key"]
         [identities.agent]
         grants = ["token", "cache", "/data", "env:EXTRA"]
         [identities."agent/tests"]
@@ -461,7 +502,7 @@ mod tests {
     fn a_child_is_granted_only_what_its_parent_is() {
         assert!(store(STORE).is_ok());
         for (grant, why) in [
-            ("ssh", "a named object the parent lacks"),
+            ("ssh", "a tool the parent lacks"),
             ("/keys/ssh", "a path outside the parent's"),
             ("/cache2", "a path that only shares a prefix of bytes"),
             ("env:OTHER", "a variable the parent lacks"),
@@ -481,7 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn a_named_object_is_covered_only_by_its_name() {
+    fn a_tool_is_covered_only_by_its_name() {
         let s = store(STORE).unwrap();
         assert!(!s.covers(&grants("/"), &Grant::Named("ssh".into())));
         assert!(s.covers(&grants("ssh"), &Grant::Named("ssh".into())));
@@ -489,32 +530,33 @@ mod tests {
     }
 
     #[test]
-    fn objects_need_a_valid_path_or_variable() {
-        assert!(store("[objects.o]\n").is_err());
-        for path in ["keys", "/a/../b", "~user/x"] {
-            let text = format!("[objects.o]\npath = [\"{path}\"]\n");
-            assert!(store(&text).is_err(), "{path}");
-        }
-        for var in ["", "1X", "A-B"] {
-            let text = format!("[objects.o]\nenv = [\"{var}\"]\n");
-            assert!(store(&text).is_err(), "{var:?}");
+    fn tools_need_a_valid_path_or_variable() {
+        assert!(store("[tools.t]\n").is_err());
+        for part in ["keys", "/a/../b", "~user/x", "env:", "env:1X", "env:A-B"] {
+            for kind in ["program", "config", "secrets"] {
+                let text = format!("[tools.t]\n{kind} = [\"{part}\"]\n");
+                assert!(store(&text).is_err(), "{kind} {part}");
+            }
         }
         assert!(store("[identities.agent]\ngrants = [\"nothing\"]\n").is_err());
     }
 
     #[test]
-    fn a_view_opens_what_is_granted_and_hides_other_objects() {
+    fn a_view_opens_what_is_granted_and_hides_other_secrets() {
         let s = store(STORE).unwrap();
         let v = s.view(&grants("token,/data"));
         assert_eq!(v.open, [PathBuf::from("/data")]);
         assert_eq!(
             v.hidden,
-            [PathBuf::from("/cache"), PathBuf::from("/keys/ssh")]
+            [PathBuf::from("/cache/key"), PathBuf::from("/keys/ssh")]
         );
         assert_eq!(v.env, ["TOKEN"]);
-        let v = s.view(&grants("ssh,env:X"));
-        assert_eq!(v.open, [PathBuf::from("/keys/ssh")]);
-        assert_eq!(v.hidden, [PathBuf::from("/cache")]);
+        let v = s.view(&grants("cache,env:X"));
+        assert_eq!(
+            v.open,
+            ["/bin/cache", "/cache", "/cache/key"].map(PathBuf::from)
+        );
+        assert_eq!(v.hidden, [PathBuf::from("/keys/ssh")]);
         assert_eq!(v.env, ["X"]);
     }
 

@@ -3,8 +3,8 @@
 // RUN: %t verify %t.d
 //
 // A run as an identity sees the home directory closed: only the directory
-// it starts in and the paths it is granted exist there, an object it is not
-// granted can be neither seen nor created, and a file it creates in the
+// it starts in and the paths it is granted exist there, the secret of a tool
+// it is not granted can be neither seen nor created, and a file it creates in the
 // closed home lands in the change-set, not on the host. Of the environment
 // it gets a short list, the variables it is granted, and its own name and
 // grants. The identity `agent` is granted `token`, an environment variable,
@@ -60,8 +60,8 @@ static int prep(const char *self, const char *d) {
     if (copy_self(self, p) != 0) return 6;
     snprintf(p, sizeof p, "%s/config.toml", d);
     if (write_file(p,
-                   "[objects.ssh]\npath = [\"~/.ssh\"]\n\n"
-                   "[objects.token]\nenv = [\"TEST_TOKEN\"]\n\n"
+                   "[tools.ssh]\nsecrets = [\"~/.ssh\"]\n\n"
+                   "[tools.token]\nsecrets = [\"env:TEST_TOKEN\"]\n\n"
                    "[identities.agent]\ngrants = [\"token\"]\n") != 0)
         return 7;
     return 0;
@@ -77,7 +77,7 @@ static int check(const char *home) {
     char p[4096];
     struct stat st;
 
-    // An object the identity is not granted does not exist, and cannot be
+    // A secret the identity is not granted does not exist, and cannot be
     // made.
     snprintf(p, sizeof p, "%s/.ssh", home);
     if (stat(p, &st) == 0 || errno != ENOENT) return 10;
