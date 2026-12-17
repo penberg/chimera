@@ -3,16 +3,16 @@
 use std::process::ExitCode;
 
 use crate::{
-    identity::{Grant, Object, Store},
-    opts::{ObjectAction, ObjectAddCmd, ObjectRmCmd},
+    identity::{Grant, Store, Tool},
+    opts::{ToolAction, ToolAddCmd, ToolRmCmd},
 };
 
 /// Entry point for `chimera object`.
-pub fn command(action: ObjectAction) -> ExitCode {
+pub fn command(action: ToolAction) -> ExitCode {
     let result = match action {
-        ObjectAction::List(_) => list(),
-        ObjectAction::Add(cmd) => add(cmd),
-        ObjectAction::Rm(ObjectRmCmd { name }) => rm(&name),
+        ToolAction::List(_) => list(),
+        ToolAction::Add(cmd) => add(cmd),
+        ToolAction::Rm(ToolRmCmd { name }) => rm(&name),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -25,25 +25,25 @@ pub fn command(action: ObjectAction) -> ExitCode {
 
 fn list() -> Result<(), String> {
     let store = Store::load()?;
-    let width = store.objects.keys().map(String::len).max().unwrap_or(0);
-    for (name, object) in &store.objects {
-        let parts: Vec<String> = object
+    let width = store.tools.keys().map(String::len).max().unwrap_or(0);
+    for (name, tool) in &store.tools {
+        let parts: Vec<String> = tool
             .path
             .iter()
             .cloned()
-            .chain(object.env.iter().map(|v| format!("${v}")))
+            .chain(tool.env.iter().map(|v| format!("${v}")))
             .collect();
         println!("{name:width$}   {}", parts.join("  "));
     }
     Ok(())
 }
 
-fn add(ObjectAddCmd { path, env, name }: ObjectAddCmd) -> Result<(), String> {
+fn add(ToolAddCmd { path, env, name }: ToolAddCmd) -> Result<(), String> {
     if path.is_empty() && env.is_empty() {
         return Err("an object needs a --path, an --env, or both".into());
     }
     let mut store = Store::load()?;
-    if store.objects.contains_key(&name) {
+    if store.tools.contains_key(&name) {
         return Err(format!("object '{name}' already exists"));
     }
     // Paths are written as they are granted: a relative one is taken
@@ -55,7 +55,7 @@ fn add(ObjectAddCmd { path, env, name }: ObjectAddCmd) -> Result<(), String> {
             _ => Err(format!("'{p}' is not a path: start it with /, ~/ or ./")),
         })
         .collect::<Result<_, String>>()?;
-    store.objects.insert(name, Object { path, env });
+    store.tools.insert(name, Tool { path, env });
     store.save()
 }
 
@@ -69,7 +69,7 @@ fn rm(name: &str) -> Result<(), String> {
         return Err(format!("object '{name}' is granted to identity '{holder}'"));
     }
     store
-        .objects
+        .tools
         .remove(name)
         .ok_or(format!("no object '{name}'"))?;
     store.save()

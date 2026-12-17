@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
-pub struct Object {
+pub struct Tool {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub path: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -52,8 +52,8 @@ pub struct Identity {
 #[derive(Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Store {
-    #[serde(default)]
-    pub objects: BTreeMap<String, Object>,
+    #[serde(default, rename = "objects")]
+    pub tools: BTreeMap<String, Tool>,
     #[serde(default)]
     pub identities: BTreeMap<String, Identity>,
 }
@@ -160,15 +160,15 @@ impl Store {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        for (name, object) in &self.objects {
+        for (name, tool) in &self.tools {
             check_name(name).map_err(|e| format!("object {e}"))?;
-            if object.path.is_empty() && object.env.is_empty() {
+            if tool.path.is_empty() && tool.env.is_empty() {
                 return Err(format!("object '{name}' has neither a path nor a variable"));
             }
-            for path in &object.path {
+            for path in &tool.path {
                 check_path(path).map_err(|e| format!("object '{name}': {e}"))?;
             }
-            for var in &object.env {
+            for var in &tool.env {
                 check_var(var).map_err(|e| format!("object '{name}': {e}"))?;
             }
         }
@@ -204,7 +204,7 @@ impl Store {
             .map(|text| {
                 let grant = Grant::parse(text)?;
                 match &grant {
-                    Grant::Named(name) if !self.objects.contains_key(name) => {
+                    Grant::Named(name) if !self.tools.contains_key(name) => {
                         Err(format!("no object '{name}' (see `chimera object list`)"))
                     }
                     _ => Ok(grant),
@@ -239,10 +239,7 @@ impl Store {
     fn paths<'a>(&'a self, held: &'a [Grant]) -> impl Iterator<Item = String> + 'a {
         held.iter().flat_map(move |g| match g {
             Grant::Path(path) => vec![path.clone()],
-            Grant::Named(name) => self
-                .objects
-                .get(name)
-                .map_or(Vec::new(), |o| o.path.clone()),
+            Grant::Named(name) => self.tools.get(name).map_or(Vec::new(), |t| t.path.clone()),
             Grant::Env(_) => Vec::new(),
         })
     }
@@ -250,7 +247,7 @@ impl Store {
     fn vars<'a>(&'a self, held: &'a [Grant]) -> impl Iterator<Item = String> + 'a {
         held.iter().flat_map(move |g| match g {
             Grant::Env(var) => vec![var.clone()],
-            Grant::Named(name) => self.objects.get(name).map_or(Vec::new(), |o| o.env.clone()),
+            Grant::Named(name) => self.tools.get(name).map_or(Vec::new(), |t| t.env.clone()),
             Grant::Path(_) => Vec::new(),
         })
     }
@@ -263,10 +260,9 @@ impl Store {
             hidden: Vec::new(),
             env: self.vars(grants).collect(),
         };
-        for (name, object) in &self.objects {
+        for (name, tool) in &self.tools {
             if !grants.contains(&Grant::Named(name.clone())) {
-                view.hidden
-                    .extend(object.path.iter().flat_map(|p| expand(p)));
+                view.hidden.extend(tool.path.iter().flat_map(|p| expand(p)));
             }
         }
         view.env.sort();

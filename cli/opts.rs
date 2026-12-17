@@ -20,7 +20,7 @@ pub enum Command {
     Mount(MountCmd),
     Version(VersionCmd),
     Fs(FsCmd),
-    Object(ObjectCmd),
+    Tool(ToolCmd),
     Identity(IdentityCmd),
 }
 
@@ -130,30 +130,30 @@ pub struct FsPruneCmd {
 /// variables, named once, that a run sees only if it is granted them.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "object")]
-pub struct ObjectCmd {
+pub struct ToolCmd {
     #[argh(subcommand)]
-    pub action: ObjectAction,
+    pub action: ToolAction,
 }
 
 /// `object` subcommands.
 #[derive(FromArgs)]
 #[argh(subcommand)]
-pub enum ObjectAction {
-    List(ObjectListCmd),
-    Add(ObjectAddCmd),
-    Rm(ObjectRmCmd),
+pub enum ToolAction {
+    List(ToolListCmd),
+    Add(ToolAddCmd),
+    Rm(ToolRmCmd),
 }
 
 /// List the objects.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "list")]
-pub struct ObjectListCmd {}
+pub struct ToolListCmd {}
 
 /// Add an object: paths, environment variables, or both. Its paths are
 /// hidden from every run that is not granted it.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "add")]
-pub struct ObjectAddCmd {
+pub struct ToolAddCmd {
     /// a file or directory of the object; may be repeated
     #[argh(option)]
     pub path: Vec<String>,
@@ -170,7 +170,7 @@ pub struct ObjectAddCmd {
 /// Remove an object no identity is granted.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "rm")]
-pub struct ObjectRmCmd {
+pub struct ToolRmCmd {
     /// name of the object
     #[argh(positional)]
     pub name: String,
