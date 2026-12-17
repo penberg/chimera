@@ -1,4 +1,4 @@
-//! The `identity` command: manage the identities in the identity store and
+//! The `role` command: manage the roles in the config file and
 //! the grants each holds.
 
 use std::{env, process::ExitCode};
@@ -8,7 +8,7 @@ use crate::{
     role::{Grant, Role, Store, check_role_name, parent_of},
 };
 
-/// Entry point for `chimera identity`.
+/// Entry point for `chimera role`.
 pub fn command(action: RoleAction) -> ExitCode {
     let result = match action {
         RoleAction::List(_) => list(),
@@ -54,7 +54,7 @@ fn add(name: &str, grants: &[String]) -> Result<(), String> {
     check_role_name(name)?;
     let mut store = Store::load()?;
     if store.roles.contains_key(name) {
-        return Err(format!("identity '{name}' already exists"));
+        return Err(format!("role '{name}' already exists"));
     }
     store.roles.insert(name.to_string(), Role::default());
     add_grants(&mut store, name, grants)?;
@@ -65,13 +65,13 @@ fn rm(name: &str) -> Result<(), String> {
     let mut store = Store::load()?;
     if let Some(child) = store.roles.keys().find(|n| parent_of(n) == Some(name)) {
         return Err(format!(
-            "identity '{name}' has '{child}' below it; remove that first"
+            "role '{name}' has '{child}' below it; remove that first"
         ));
     }
     store
         .roles
         .remove(name)
-        .ok_or(format!("no identity '{name}'"))?;
+        .ok_or(format!("no role '{name}'"))?;
     store.save()
 }
 
@@ -104,7 +104,7 @@ fn add_grants(store: &mut Store, name: &str, grants: &[String]) -> Result<(), St
     Ok(())
 }
 
-/// Take `grants` away from `name`, and from the identities below it
+/// Take `grants` away from `name`, and from the roles below it
 /// whatever their parent no longer holds.
 fn revoke(name: &str, grants: &[String]) -> Result<(), String> {
     let mut store = Store::load()?;
@@ -123,9 +123,7 @@ fn revoke(name: &str, grants: &[String]) -> Result<(), String> {
     // Parents sort before their children, so each child is checked against
     // its parent's grants as they now stand.
     for child in below {
-        let parent = parent_of(&child)
-            .expect("below another identity")
-            .to_string();
+        let parent = parent_of(&child).expect("below another role").to_string();
         let above = store.grants_of(&parent)?;
         keep_only(&mut store, &child, |store, g| store.covers(&above, g));
     }
@@ -149,7 +147,7 @@ fn keep_only(store: &mut Store, name: &str, keep: impl Fn(&Store, &Grant) -> boo
 fn show() -> ExitCode {
     match env::var("CHIMERA_GRANTS") {
         Ok(grants) => {
-            let name = env::var("CHIMERA_IDENTITY").unwrap_or_else(|_| "(unnamed)".into());
+            let name = env::var("CHIMERA_ROLE").unwrap_or_else(|_| "(no role)".into());
             println!("{name}   {}", grants.replace(',', " "));
             ExitCode::SUCCESS
         }

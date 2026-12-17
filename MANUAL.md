@@ -38,7 +38,7 @@ syscalls the overlay does not virtualize — the network among them — are
 forwarded to the host kernel. The guest also sees only part of what you
 can: of your home directory, only the directory you started in, and of your
 environment, only a short list. Anything more it must be
-[granted](#identities-tools-and-grants).
+[granted](#roles-tools-and-grants).
 
 ## Quickstart
 
@@ -145,7 +145,7 @@ The *host* is simply the filesystem every other one ultimately descends from.
 It is the only tree that is live and authoritative, and Chimera never lets a
 guest write to it by accident.
 
-### Identities, tools and grants
+### Roles, tools and grants
 
 A run sees the system, `/usr`, `/etc` and the rest, and the directory you
 started it in, and nothing else of yours, unless it is *granted* more:
@@ -157,7 +157,7 @@ started it in, and nothing else of yours, unless it is *granted* more:
 | Secrets of tools it is not granted | Do not exist, anywhere, and cannot be created |
 | The rest of your home directory | Does not exist, but new files can be created |
 | The rest of `/tmp`, `/var/tmp` and `/run/user/<uid>` | Does not exist, but new files can be created |
-| The identity store and Chimera's kept filesystems | Do not exist, and cannot be created |
+| The config file and Chimera's kept filesystems | Do not exist, and cannot be created |
 | `/usr`, `/etc` and the rest of the system | Visible, copy-on-write |
 
 Directories on the way to a visible path, such as `~/src` on the way to
@@ -168,7 +168,7 @@ Of the environment, only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`,
 `COLORTERM`, `LANG`, `LC_*`, `TZ`, `PWD`, `TMPDIR`, the `XDG_*_HOME`
 directories, `CHIMERA_CONFIG` and `CHIMERA_BACKEND` pass through, plus the
 variables the run is granted. Chimera adds `CHIMERA_GRANTS`, and
-`CHIMERA_IDENTITY` for a run as an identity.
+`CHIMERA_ROLE` for a run as a role.
 
 A grant is one of three things, and how it is written says which:
 
@@ -204,12 +204,14 @@ grants it to nobody, and the secrets of these tools are hidden whether they
 are found or not. Credentials kept elsewhere, such as in the macOS Keychain
 or a directory named by `GH_CONFIG_DIR`, are not covered.
 
-An *identity* is a name that holds grants, so that you do not repeat them on
-every run, and its name is its place in a tree: `agent/tests` is a child of
-`agent`, and is granted nothing `agent` is not. A run without `-i` runs as
-no identity and holds only what it is allowed on its command line.
+A *role* is a name that holds grants, so that you do not repeat them on
+every run. It says what a run may use, not who you are: under any role the
+program runs as your user, and a tool that logs in does so as you. A role's
+name is its place in a tree: `agent/tests` is a child of `agent`, and is
+granted nothing `agent` is not. A run without `--as` has
+no role and holds only what it is allowed on its command line.
 
-Identities, and tools you add, are kept in the *identity store*,
+Roles, and tools you add, are kept in the *config file*,
 `~/.config/chimera/config.toml`. It holds names, paths and variable names,
 never values: a variable's value comes from the environment `chimera run`
 starts in.
@@ -220,16 +222,16 @@ program = ["~/bin/deploy"]
 config = ["~/.config/deploy"]
 secrets = ["~/.config/deploy/token", "env:DEPLOY_TOKEN"]
 
-[identities.agent]
+[roles.agent]
 grants = ["claude", "deploy", "~/.cargo"]
 
-[identities."agent/tests"]
+[roles."agent/tests"]
 grants = ["~/.cargo"]
 ```
 
-A tool in the store replaces the one Chimera knows by the same name.
-You can edit the store by hand or with `chimera tool` and
-`chimera identity`, which rewrite the whole file, so comments in it are lost.
+A tool in the config file replaces the one Chimera knows by the same name.
+You can edit the file by hand or with `chimera tool` and
+`chimera role`, which rewrite the whole file, so comments in it are lost.
 The same view applies whichever backend runs the program, and files the run
 creates land in its filesystem like any other change.
 
@@ -499,18 +501,18 @@ Add one Chimera does not know with `chimera tool add`:
 $ chimera tool add deploy --program ~/bin/deploy --secret env:DEPLOY_TOKEN
 ```
 
-To keep grants, give them to an identity:
+To keep grants, give them to a role:
 
 ```console
-$ chimera identity add agent claude gh ~/.cargo
-$ chimera identity add agent/tests ~/.cargo
-$ chimera run -i agent
+$ chimera role add agent claude gh ~/.cargo
+$ chimera role add agent/tests ~/.cargo
+$ chimera run --as agent
 ```
 
 The shell sees the project, Claude Code, `gh` and `~/.cargo`, but not
-`~/.ssh` or anything else in your home directory. `--allow` adds to an
-identity's grants for one run, up to what the identity above it is granted.
-`chimera identity show` prints who a shell runs as and what it is granted.
+`~/.ssh` or anything else in your home directory. `--allow` adds to a
+role's grants for one run, up to what the role above it is granted.
+`chimera role show` prints the role a shell runs as and what it is granted.
 
 ### Clean up
 
@@ -554,8 +556,8 @@ Options are spelled `--name value`, not `--name=value`.
 | `--rm` | | Discard the new filesystem when the run exits. Only meaningful when branching; refused with `--resume`, where it would destroy a filesystem you had deliberately kept. |
 | `--unsafe` | | No filesystem at all; the guest mutates the live host. Contradicts `--from`, `--resume`, and `--rm`. |
 | `--no-prompt` | | Leave the started shell's prompt alone instead of badging it. |
-| `-i`, `--ident <identity>` | | Run as an identity from the store, with its grants: see [Identities, tools and grants](#identities-tools-and-grants). Refused with `--unsafe`. |
-| `--allow <grant>` | | Grant this run a tool, a path, or `env:NAME`. May be repeated. A run as an identity may be allowed only what the identity above it is granted. Refused with `--unsafe`. |
+| `--as <role>` | | Run as a role from the config file, with its grants: see [Roles, tools and grants](#roles-tools-and-grants). Refused with `--unsafe`. |
+| `--allow <grant>` | | Grant this run a tool, a path, or `env:NAME`. May be repeated. A run as a role may be allowed only what the role above it is granted. Refused with `--unsafe`. |
 | `--code-cache-size <MiB>` | 256 | Capacity of the translated-code cache. |
 
 `run` exits with the guest's exit status. On exit, a run that branched prints
@@ -654,31 +656,31 @@ inode see them as distinct files.
 
 ### `chimera tool`
 
-Show the tools on this host and manage the ones in the identity store.
+Show the tools on this host and manage the ones in the config file.
 
 | Command | Description |
 | --- | --- |
 | `chimera tool list` | List the known tools found on this host and the tools added. |
 | `chimera tool show <name>` | Show what a run granted the tool can run, use and read. Files its programs only load, such as an npm package, are granted too but not shown. |
 | `chimera tool add <name> [--program <part>]... [--config <part>]... [--secret <part>]...` | Add a tool. A part is `env:NAME` or a path, which starts with `/`, `~/` or `./` and has no `..`; a path that is a symlink covers both the link and its target. Replaces the known tool of that name. |
-| `chimera tool rm <name>` | Remove a tool that was added. Refused while an identity is granted it, unless Chimera knows a tool of that name. |
+| `chimera tool rm <name>` | Remove a tool that was added. Refused while a role is granted it, unless Chimera knows a tool of that name. |
 
-Names of tools and identities are letters, digits, `_`, `.` and `-`, and
-start with a letter, digit or `_`; an identity's name may join such names
+Names of tools and roles are letters, digits, `_`, `.` and `-`, and
+start with a letter, digit or `_`; a role's name may join such names
 with `/`.
 
-### `chimera identity`
+### `chimera role`
 
-Manage the identities in the identity store and their grants.
+Manage the roles in the config file and their grants.
 
 | Command | Description |
 | --- | --- |
-| `chimera identity list` | List the identities and their grants, each under its parent. |
-| `chimera identity add <name> [<grant>...]` | Add an identity with the grants given. `agent/tests` needs `agent`. |
-| `chimera identity rm <name>` | Remove an identity. Refused while an identity below it exists. |
-| `chimera identity grant <name> <grant>...` | Grant an identity tools, paths, or `env:NAME`. Refused for what its parent is not granted. |
-| `chimera identity revoke <name> <grant>...` | Revoke grants, written as they were granted, from an identity and from the identities below it. |
-| `chimera identity show` | Print who this shell runs as and what it is granted. Outside a run, print nothing and exit 1. |
+| `chimera role list` | List the roles and their grants, each under its parent. |
+| `chimera role add <name> [<grant>...]` | Add a role with the grants given. `agent/tests` needs `agent`. |
+| `chimera role rm <name>` | Remove a role. Refused while a role below it exists. |
+| `chimera role grant <name> <grant>...` | Grant a role tools, paths, or `env:NAME`. Refused for what its parent is not granted. |
+| `chimera role revoke <name> <grant>...` | Revoke grants, written as they were granted, from a role and from the roles below it. |
+| `chimera role show` | Print the role this shell runs as and what it is granted. Outside a run, print nothing and exit 1. |
 
 ### `chimera version`
 
@@ -691,8 +693,8 @@ cache (`mpk` or `nompk`).
 | --- | --- |
 | `CHIMERA_FS` | Default for `--resume`. A run that takes it announces `chimera: --resume <fs> (CHIMERA_FS)` on stderr. Inert under `--unsafe`. |
 | `XDG_STATE_HOME` | Overrides where kept filesystems live (see [Files](#files)). |
-| `CHIMERA_CONFIG` | The identity store, instead of `config.toml` under `$XDG_CONFIG_HOME/chimera` or `~/.config/chimera`. |
-| `CHIMERA_IDENTITY` | Set inside a run as an identity: its name. |
+| `CHIMERA_CONFIG` | The config file, instead of `config.toml` under `$XDG_CONFIG_HOME/chimera` or `~/.config/chimera`. |
+| `CHIMERA_ROLE` | Set inside a run as a role: its name. |
 | `CHIMERA_GRANTS` | Set inside a run: what it is granted, comma-separated. |
 
 ### Exit status
@@ -713,8 +715,8 @@ Kept filesystems live under `$XDG_STATE_HOME/chimera/fs` (defaulting to
 | `meta` | Human-readable provenance — informational only, including the `parent` line a branch records. |
 | `lock` | Coordinates live sessions and removal. |
 
-The identity store is `~/.config/chimera/config.toml` (see
-[Identities, tools and grants](#identities-tools-and-grants)).
+The config file is `~/.config/chimera/config.toml` (see
+[Roles, tools and grants](#roles-tools-and-grants)).
 
 The change-set encodes deletions and metadata in user extended attributes, so
 the state directory must sit on a filesystem with user-xattr support.

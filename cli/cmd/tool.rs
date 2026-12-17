@@ -1,5 +1,5 @@
 //! The `tool` command: show the tools on this host and manage the ones in
-//! the identity store.
+//! the config file.
 
 use std::{
     env,
@@ -223,7 +223,7 @@ fn rm(name: &str) -> Result<(), String> {
             .iter()
             .find(|(_, id)| id.grants.iter().any(|g| g == name))
     {
-        return Err(format!("tool '{name}' is granted to identity '{holder}'"));
+        return Err(format!("tool '{name}' is granted to role '{holder}'"));
     }
     store.tools.remove(name);
     store.save()

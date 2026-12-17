@@ -1,15 +1,15 @@
 // RUN: %cc %s -o %t && rm -rf %t.d && %t prep %t.d
-// RUN: case "%runner" in ""|*--unsafe*) : ;; *) cd %t.d/home/project && HOME=%t.d/home CHIMERA_CONFIG=%t.d/config.toml TEST_TOKEN=token-value OTHER_VAR=other %runner -i agent ./check check %t.d/home ;; esac
+// RUN: case "%runner" in ""|*--unsafe*) : ;; *) cd %t.d/home/project && HOME=%t.d/home CHIMERA_CONFIG=%t.d/config.toml TEST_TOKEN=token-value OTHER_VAR=other %runner --as agent ./check check %t.d/home ;; esac
 // RUN: %t verify %t.d
 //
-// A run as an identity sees the home directory closed: only the directory
+// A run as a role sees the home directory closed: only the directory
 // it starts in and the paths it is granted exist there, the secret of a tool
 // it is not granted can be neither seen nor created, and a file it creates in the
 // closed home lands in the change-set, not on the host. Of the environment
 // it gets a short list, the variables it is granted, and its own name and
-// grants. The identity `agent` is granted `token`, an environment variable,
+// grants. The role `agent` is granted `token`, an environment variable,
 // but not `ssh`, a directory in the home. Natively, and with --unsafe,
-// which takes no identity, the run is skipped and only the host check
+// which takes no role, the run is skipped and only the host check
 // remains.
 
 #include <dirent.h>
@@ -62,7 +62,7 @@ static int prep(const char *self, const char *d) {
     if (write_file(p,
                    "[tools.ssh]\nsecrets = [\"~/.ssh\"]\n\n"
                    "[tools.token]\nsecrets = [\"env:TEST_TOKEN\"]\n\n"
-                   "[identities.agent]\ngrants = [\"token\"]\n") != 0)
+                   "[roles.agent]\ngrants = [\"token\"]\n") != 0)
         return 7;
     return 0;
 }
@@ -77,7 +77,7 @@ static int check(const char *home) {
     char p[4096];
     struct stat st;
 
-    // A secret the identity is not granted does not exist, and cannot be
+    // A secret the role is not granted does not exist, and cannot be
     // made.
     snprintf(p, sizeof p, "%s/.ssh", home);
     if (stat(p, &st) == 0 || errno != ENOENT) return 10;
@@ -108,10 +108,10 @@ static int check(const char *home) {
     if (stat(p, &st) != 0) return 18;
 
     // The environment: the granted variable, nothing unlisted, and the
-    // identity's own name and grants.
+    // role's own name and grants.
     if (!env_is("TEST_TOKEN", "token-value")) return 20;
     if (!env_is("OTHER_VAR", NULL)) return 21;
-    if (!env_is("CHIMERA_IDENTITY", "agent")) return 22;
+    if (!env_is("CHIMERA_ROLE", "agent")) return 22;
     if (!env_is("CHIMERA_GRANTS", "token")) return 23;
     if (!env_is("HOME", home)) return 24;
     return 0;

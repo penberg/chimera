@@ -4,7 +4,7 @@
 // RUN: case "%runner" in ""|*--unsafe*) : ;; *) cd %t.d/home/project && HOME=%t.d/home CHIMERA_CONFIG=%t.d/config.toml %runner --allow %t.d/home ./check home %t.d/home ;; esac
 // RUN: case "%runner" in ""|*--unsafe*) : ;; *) cd %t.d/home/project && HOME=%t.d/home CHIMERA_CONFIG=%t.d/config.toml GH_TOKEN=gh-token %runner --allow gh ./check tool %t.d/home ;; esac
 //
-// A run with no identity is granted nothing: of the home directory it sees
+// A run with no role is granted nothing: of the home directory it sees
 // only the directory it starts in, and of the environment only a short
 // list. --allow grants it more for that run alone: a path, or a variable
 // written `env:NAME`. The secrets of a tool stay hidden even when the run
@@ -83,7 +83,7 @@ static int check(const char *mode, const char *home) {
     if (exists(home, ".ssh") != 0) return 10;
     if (exists(home, "project/check") != 1) return 11;
     if (!getenv("PATH")) return 12;
-    if (!env_is("CHIMERA_IDENTITY", NULL)) return 13;
+    if (!env_is("CHIMERA_ROLE", NULL)) return 13;
     if (!strcmp(mode, "unnamed")) {
         if (exists(home, "other") != 0) return 20;
         if (!env_is("OTHER_VAR", NULL)) return 21;
