@@ -24,7 +24,13 @@ corrupt the system. Because it runs as an ordinary program, Chimera needs no VM,
 no container, and no special hardware, kernel features, or privileges — it works
 wherever your code already runs.
 
-It achieves this by running unmodified binaries through same-ISA dynamic binary
+A program in a sandbox sees the project it starts in, not the rest of your home
+directory. Its changes are recorded for you to review, and your files stay as
+they were:
+
+![In a terminal, listing the home directory shows seven entries on the host and only my-app in a sandbox. The src directory is deleted in the sandbox and is still there on the host, and chimera fs diff lists the changes the sandbox recorded.](.github/assets/demo-sandbox.gif)
+
+Chimera does this by running unmodified binaries through same-ISA dynamic binary
 translation, intercepting each guest system call so the sandbox decides what it
 does. Chimera ships as two pieces: a `chimera` command-line tool for wrapping a
 process at the shell, and a Rust library for embedding the same runtime in your
@@ -47,9 +53,9 @@ Then wrap any command:
 chimera run /bin/echo hello
 ```
 
-The wrapped process sees the host filesystem exactly as it is, but every write,
-rename, and delete it makes lands in a private change-set rather than on the
-host. Every run keeps its change-set under a short id: inspect it with
+The wrapped process sees the system and the directory it starts in, but not the
+rest of your home directory. Every write, rename, and delete it makes lands in a
+private change-set rather than on the host. Every run keeps its change-set under a short id: inspect it with
 `chimera fs diff`, resume it with `chimera run --resume <id>`, branch it with
 `--from <id>`, browse it as a FUSE mount with `chimera mount <id> <dir>`, or
 adopt it onto the host with `chimera fs apply`. `--rm`
@@ -63,6 +69,19 @@ its filesystem id. `--unsafe` replaces the id with `unsafe`; pass
 From a checkout, run `make install` instead, which puts `chimera` in
 `~/.local/bin`; `PREFIX` names another place. The [manual](MANUAL.md) covers
 the `chimera` command in full.
+
+## Tools and roles
+
+The tools you installed in your home directory, and your logins, are not in a
+sandbox unless you allow them. Chimera knows where common tools such as
+`claude`, `gh` and `ssh` keep their program, configuration and secrets, so you
+can allow one by name. A *role* remembers which tools a sandbox may use:
+
+![In a terminal, claude is not found in a plain sandbox. chimera tool show claude lists what Claude Code needs, including a secret. After adding a role named agent with the claude tool, claude runs in a sandbox with that role.](.github/assets/demo-role.gif)
+
+`chimera tool list` shows the tools found on your host, and `--allow <tool>`
+allows one for a single run. See
+[Roles, tools and grants](MANUAL.md#roles-tools-and-grants) in the manual.
 
 ## Library
 
