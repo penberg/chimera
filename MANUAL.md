@@ -189,18 +189,27 @@ Each part is a list of paths and `env:NAME` variables:
 
 Granting a tool grants all three parts. The difference is in a run that is
 *not* granted the tool: its secrets are hidden even if the run is granted the
-directory around them, so once `claude` is a tool, `--allow ~` shows
-`~/.claude` without the credentials in it. A secret cannot be
+directory around them, so `--allow ~` shows `~/.claude` without the
+credentials in it, and does not show `~/.ssh` at all. A secret cannot be
 granted by its path, only by its tool. Hiding covers files alone: a variable
 reaches a run only when it is granted, but `env:GH_TOKEN` grants it on its
 own.
+
+Chimera knows `aws`, `cargo`, `claude`, `codex`, `docker`, `gcloud`,
+`gemini`, `gh`, `git`, `gpg`, `kubectl`, `npm`, `opencode` and `ssh`, and
+looks for them each time it starts: for the program on `PATH`, with the
+interpreter and package of a script, and for the rest in the places the tool
+uses by default. `chimera tool list` shows what it found. Finding a tool
+grants it to nobody, and the secrets of these tools are hidden whether they
+are found or not. Credentials kept elsewhere, such as in the macOS Keychain
+or a directory named by `GH_CONFIG_DIR`, are not covered.
 
 An *identity* is a name that holds grants, so that you do not repeat them on
 every run, and its name is its place in a tree: `agent/tests` is a child of
 `agent`, and is granted nothing `agent` is not. A run without `-i` runs as
 no identity and holds only what it is allowed on its command line.
 
-Tools and identities are kept in the *identity store*,
+Identities, and tools you add, are kept in the *identity store*,
 `~/.config/chimera/config.toml`. It holds names, paths and variable names,
 never values: a variable's value comes from the environment `chimera run`
 starts in.
@@ -212,12 +221,13 @@ config = ["~/.config/deploy"]
 secrets = ["~/.config/deploy/token", "env:DEPLOY_TOKEN"]
 
 [identities.agent]
-grants = ["deploy", "~/.cargo"]
+grants = ["claude", "deploy", "~/.cargo"]
 
 [identities."agent/tests"]
 grants = ["~/.cargo"]
 ```
 
+A tool in the store replaces the one Chimera knows by the same name.
 You can edit the store by hand or with `chimera tool` and
 `chimera identity`, which rewrite the whole file, so comments in it are lost.
 The same view applies whichever backend runs the program, and files the run
@@ -463,13 +473,14 @@ $ cd ~/src/project
 $ chimera run --allow ~/.cargo --allow env:GH_TOKEN
 ```
 
-A tool is granted by name, with its configuration and credentials. Add it
-once with `chimera tool add`:
+A tool is granted by name, with its configuration and credentials.
+`chimera tool list` shows the ones on your host:
 
 ```console
-$ chimera tool add claude --program ~/.local/bin/claude \
-    --program ~/.local/share/claude --config ~/.claude \
-    --secret ~/.claude/.credentials.json --secret ~/.claude.json
+$ chimera tool list
+claude
+gh
+git
 $ chimera tool show claude
 claude is on this host. A sandbox allowed it can:
 
@@ -482,15 +493,21 @@ $ chimera run --allow claude
 $ chimera run --allow claude claude
 ```
 
+Add one Chimera does not know with `chimera tool add`:
+
+```console
+$ chimera tool add deploy --program ~/bin/deploy --secret env:DEPLOY_TOKEN
+```
+
 To keep grants, give them to an identity:
 
 ```console
-$ chimera identity add agent claude ~/.cargo
+$ chimera identity add agent claude gh ~/.cargo
 $ chimera identity add agent/tests ~/.cargo
 $ chimera run -i agent
 ```
 
-The shell sees the project, Claude Code and `~/.cargo`, but not
+The shell sees the project, Claude Code, `gh` and `~/.cargo`, but not
 `~/.ssh` or anything else in your home directory. `--allow` adds to an
 identity's grants for one run, up to what the identity above it is granted.
 `chimera identity show` prints who a shell runs as and what it is granted.
@@ -637,14 +654,14 @@ inode see them as distinct files.
 
 ### `chimera tool`
 
-Manage the tools in the identity store.
+Show the tools on this host and manage the ones in the identity store.
 
 | Command | Description |
 | --- | --- |
-| `chimera tool list` | List the tools. |
+| `chimera tool list` | List the known tools found on this host and the tools added. |
 | `chimera tool show <name>` | Show what a run granted the tool can run, use and read. Files its programs only load, such as an npm package, are granted too but not shown. |
-| `chimera tool add <name> [--program <part>]... [--config <part>]... [--secret <part>]...` | Add a tool. A part is `env:NAME` or a path, which starts with `/`, `~/` or `./` and has no `..`; a path that is a symlink covers both the link and its target. |
-| `chimera tool rm <name>` | Remove a tool. Refused while an identity is granted it. |
+| `chimera tool add <name> [--program <part>]... [--config <part>]... [--secret <part>]...` | Add a tool. A part is `env:NAME` or a path, which starts with `/`, `~/` or `./` and has no `..`; a path that is a symlink covers both the link and its target. Replaces the known tool of that name. |
+| `chimera tool rm <name>` | Remove a tool that was added. Refused while an identity is granted it, unless Chimera knows a tool of that name. |
 
 Names of tools and identities are letters, digits, `_`, `.` and `-`, and
 start with a letter, digit or `_`; an identity's name may join such names

@@ -8,14 +8,16 @@
 //! secrets = ["~/.config/deploy/token", "env:DEPLOY_TOKEN"]
 //!
 //! [identities.agent]
-//! grants = ["deploy", "~/.cargo"]
+//! grants = ["deploy", "claude", "~/.cargo"]
 //!
 //! [identities."agent/tests"]
 //! grants = ["~/.cargo"]
 //! ```
 //!
 //! A tool is a program with its configuration and its secrets, each a list
-//! of host paths and `env:NAME` variables. A grant names a tool, or writes out a path or a
+//! of host paths and `env:NAME` variables. Chimera knows some tools
+//! already, such as `claude` above; one in the store replaces the known
+//! tool of the same name. A grant names a tool, or writes out a path or a
 //! variable. An identity's name is its place in a tree, `agent/tests` being
 //! a child of `agent`, and a child holds nothing its parent does not. The
 //! secrets of a tool are hidden from every run that is not granted it, even
@@ -30,6 +32,8 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+
+use crate::tools;
 
 #[derive(Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +108,9 @@ pub struct Store {
     pub tools: BTreeMap<String, Tool>,
     #[serde(default)]
     pub identities: BTreeMap<String, Identity>,
+    /// The tools Chimera knows without the store.
+    #[serde(skip)]
+    pub known: BTreeMap<String, Tool>,
 }
 
 /// What a grant names, decided by how it is written.
@@ -190,28 +197,36 @@ impl Store {
             Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
-        let store: Store = toml::from_str(&text).map_err(|e| {
+        let mut store: Store = toml::from_str(&text).map_err(|e| {
             let hint = if text.contains("[objects") {
-                "\nobjects are now tools: write [tools.NAME] with program, config and secrets"
+                "\nobjects are now tools: write [tools.NAME] with program, config and secrets, \
+                 or drop the entry if `chimera tool list` already knows the tool"
             } else {
                 ""
             };
             format!("{}: {e}{hint}", path.display())
         })?;
+        store.known = tools::probe();
         store.validate()?;
         Ok(store)
     }
 
-    /// Every tool by name.
+    /// Every tool by name. One in the store replaces a known one.
     pub fn tools(&self) -> BTreeMap<&str, &Tool> {
-        self.tools
+        self.known
             .iter()
+            .chain(&self.tools)
             .map(|(name, tool)| (name.as_str(), tool))
             .collect()
     }
 
+    /// Whether `name` is a known tool that this host does not have.
+    pub fn known_but_absent(&self, name: &str) -> bool {
+        !self.tools.contains_key(name) && self.known.get(name).is_some_and(|t| !t.found())
+    }
+
     pub fn tool(&self, name: &str) -> Option<&Tool> {
-        self.tools.get(name)
+        self.tools.get(name).or_else(|| self.known.get(name))
     }
 
     /// Check the store and write it back. The whole file is rewritten, so
@@ -640,6 +655,24 @@ mod tests {
             let v = s.view(&grants(tool)).unwrap();
             assert_eq!(v.hidden, [PathBuf::from("/cache/key")], "{tool}");
         }
+    }
+
+    #[test]
+    fn a_tool_in_the_store_replaces_a_known_one() {
+        let mut s = store(STORE).unwrap();
+        for (name, secret) in [("ssh", "/known/ssh"), ("gh", "/known/gh")] {
+            let tool = Tool {
+                secrets: vec![secret.into()],
+                ..Tool::default()
+            };
+            s.known.insert(name.into(), tool);
+        }
+        assert_eq!(s.tool("ssh").unwrap().secrets, ["/keys/ssh"]);
+        assert_eq!(
+            s.view(&[]).unwrap().hidden,
+            ["/cache/key", "/known/gh", "/keys/ssh"].map(PathBuf::from)
+        );
+        assert!(!toml::to_string(&s).unwrap().contains("known"));
     }
 
     #[test]

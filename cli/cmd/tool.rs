@@ -1,4 +1,5 @@
-//! The `tool` command: manage the tools in the identity store.
+//! The `tool` command: show the tools on this host and manage the ones in
+//! the identity store.
 
 use std::{
     env,
@@ -9,6 +10,7 @@ use std::{
 use crate::{
     identity::{Grant, Store, Tool, expand_one},
     opts::{ToolAction, ToolAddCmd, ToolRmCmd, ToolShowCmd},
+    tools,
 };
 
 /// Entry point for `chimera tool`.
@@ -28,10 +30,13 @@ pub fn command(action: ToolAction) -> ExitCode {
     }
 }
 
+/// The known tools this host has, and every tool in the store.
 fn list() -> Result<(), String> {
     let store = Store::load()?;
-    for name in store.tools().keys() {
-        println!("{name}");
+    for (name, tool) in store.tools() {
+        if store.tools.contains_key(name) || tool.found() {
+            println!("{name}");
+        }
     }
     Ok(())
 }
@@ -41,10 +46,14 @@ fn show(name: &str) -> Result<(), String> {
     let tool = store
         .tool(name)
         .ok_or(format!("no tool '{name}' (see `chimera tool list`)"))?;
+    let added = store.tools.contains_key(name);
+    if !added && !tool.found() {
+        return Err(format!("tool '{name}' is not on this host"));
+    }
     let color = io::stdout().is_terminal()
         && env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
         && env::var_os("TERM").is_none_or(|t| t != "dumb");
-    print!("{}", describe(name, tool, color));
+    print!("{}", describe(name, tool, added, color));
     Ok(())
 }
 
@@ -54,12 +63,20 @@ const DIM: &str = "2";
 /// The columns a list of paths may take before it continues on a new line.
 const WIDTH: usize = 72;
 
-/// Say what a run granted the tool can do, and mark what this host does not
-/// have.
-fn describe(name: &str, tool: &Tool, color: bool) -> String {
+/// Say what a run granted the tool can do. Of a known tool, only the parts
+/// this host has count; one that was `added` is described as written, and
+/// what is missing is marked.
+fn describe(name: &str, tool: &Tool, added: bool, color: bool) -> String {
     let paint = |code: &str, text: &str| match color {
         true => format!("\x1b[{code}m{text}\x1b[0m"),
         false => text.to_string(),
+    };
+    let held = |parts: &[String]| -> Vec<String> {
+        parts
+            .iter()
+            .filter(|p| added || Tool::has(p))
+            .cloned()
+            .collect()
     };
     let written = |part: &str| match part.strip_prefix("env:") {
         Some(var) => format!("${var}"),
@@ -85,15 +102,15 @@ fn describe(name: &str, tool: &Tool, color: bool) -> String {
         }
     };
 
-    let commands = commands(&tool.program);
+    let commands = commands(name, &held(&tool.program), added);
     if !commands.is_empty() {
         row("run", vec![commands.join(", ")]);
     }
 
     let mut lines: Vec<String> = Vec::new();
-    for part in &tool.config {
-        let mut text = written(part);
-        if let Some(why) = missing(part) {
+    for part in held(&tool.config) {
+        let mut text = written(&part);
+        if let Some(why) = missing(&part) {
             text.push_str(&format!(" ({why})"));
         }
         match lines.last_mut() {
@@ -106,7 +123,7 @@ fn describe(name: &str, tool: &Tool, color: bool) -> String {
     }
     row("use", lines);
 
-    let secrets = &tool.secrets;
+    let secrets = held(&tool.secrets);
     let width = secrets.iter().map(|p| written(p).len()).max().unwrap_or(0);
     let lines = secrets
         .iter()
@@ -128,8 +145,11 @@ fn describe(name: &str, tool: &Tool, color: bool) -> String {
 /// What a tool's program parts let a run start: programs by name, and a
 /// directory of programs as `bin/*`. The files a program only loads are
 /// left out, unless there is nothing else to name.
-fn commands(parts: &[String]) -> Vec<String> {
+fn commands(name: &str, parts: &[String], added: bool) -> Vec<String> {
     let mut commands = Vec::new();
+    if !added && tools::which(name).is_some() {
+        commands.push(name.to_string());
+    }
     for part in parts {
         let path = expand_one(part);
         let command = match (path.is_dir(), path.file_name()) {
@@ -164,8 +184,13 @@ fn add(cmd: ToolAddCmd) -> Result<(), String> {
         config: parts(&config)?,
         secrets: parts(&secret)?,
     };
-    store.tools.insert(name, tool);
-    store.save()
+    let replaces = store.known.contains_key(&name);
+    store.tools.insert(name.clone(), tool);
+    store.save()?;
+    if replaces {
+        eprintln!("chimera: '{name}' replaces the tool Chimera knows by that name");
+    }
+    Ok(())
 }
 
 /// Parts are written as they are granted: a relative path is taken against
@@ -184,17 +209,23 @@ fn parts(texts: &[String]) -> Result<Vec<String>, String> {
 
 fn rm(name: &str) -> Result<(), String> {
     let mut store = Store::load()?;
-    if let Some((holder, _)) = store
-        .identities
-        .iter()
-        .find(|(_, id)| id.grants.iter().any(|g| g == name))
+    let known = store.known.contains_key(name);
+    if !store.tools.contains_key(name) {
+        return Err(if known {
+            format!("tool '{name}' is known to Chimera and cannot be removed")
+        } else {
+            format!("no tool '{name}'")
+        });
+    }
+    if !known
+        && let Some((holder, _)) = store
+            .identities
+            .iter()
+            .find(|(_, id)| id.grants.iter().any(|g| g == name))
     {
         return Err(format!("tool '{name}' is granted to identity '{holder}'"));
     }
-    store
-        .tools
-        .remove(name)
-        .ok_or(format!("no tool '{name}'"))?;
+    store.tools.remove(name);
     store.save()
 }
 
@@ -211,7 +242,7 @@ mod tests {
             secrets: owned(&["/nowhere/token", "env:CHIMERA_TEST_UNSET"]),
         };
         assert_eq!(
-            describe("deploy", &tool, false),
+            describe("deploy", &tool, true, false),
             "deploy is on this host. A sandbox allowed it can:\n\
              \n\
              \x20 run   deploy\n\
@@ -221,6 +252,8 @@ mod tests {
              \n\
              $ chimera run --allow deploy\n"
         );
-        assert!(describe("deploy", &tool, true).contains("\x1b[1mdeploy\x1b[0m"));
+        let known = describe("deploy", &tool, false, false);
+        assert!(!known.contains("read"), "{known}");
+        assert!(describe("deploy", &tool, true, true).contains("\x1b[1mdeploy\x1b[0m"));
     }
 }

@@ -126,7 +126,7 @@ pub struct FsPruneCmd {
     pub force: bool,
 }
 
-/// Manage the tools in the identity store that a run can be granted.
+/// Show the tools on this host that a run can be granted, and add others.
 /// A tool is a program with its configuration and its secrets.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "tool")]
@@ -145,7 +145,7 @@ pub enum ToolAction {
     Rm(ToolRmCmd),
 }
 
-/// List the tools.
+/// List the tools found on this host and the ones added.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "list")]
 pub struct ToolListCmd {}
@@ -181,7 +181,7 @@ pub struct ToolAddCmd {
     pub name: String,
 }
 
-/// Remove a tool no identity is granted.
+/// Remove a tool that was added and that no identity is granted.
 #[derive(FromArgs)]
 #[argh(subcommand, name = "rm")]
 pub struct ToolRmCmd {

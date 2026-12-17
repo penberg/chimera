@@ -1,6 +1,7 @@
 mod cmd;
 mod identity;
 mod opts;
+mod tools;
 
 use std::process::ExitCode;
 
