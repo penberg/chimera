@@ -202,6 +202,18 @@ impl Store {
         Ok(store)
     }
 
+    /// Every tool by name.
+    pub fn tools(&self) -> BTreeMap<&str, &Tool> {
+        self.tools
+            .iter()
+            .map(|(name, tool)| (name.as_str(), tool))
+            .collect()
+    }
+
+    pub fn tool(&self, name: &str) -> Option<&Tool> {
+        self.tools.get(name)
+    }
+
     /// Check the store and write it back. The whole file is rewritten, so
     /// comments in it are lost.
     pub fn save(&self) -> Result<(), String> {
@@ -250,7 +262,7 @@ impl Store {
             .map(|text| {
                 let grant = Grant::parse(text)?;
                 match &grant {
-                    Grant::Named(name) if !self.tools.contains_key(name) => {
+                    Grant::Named(name) if self.tool(name).is_none() => {
                         Err(format!("no tool '{name}' (see `chimera tool list`)"))
                     }
                     _ => Ok(grant),
@@ -286,8 +298,7 @@ impl Store {
         held.iter().flat_map(move |g| match g {
             Grant::Path(path) => vec![path.clone()],
             Grant::Named(name) => self
-                .tools
-                .get(name)
+                .tool(name)
                 .map_or(Vec::new(), |t| t.paths().cloned().collect()),
             Grant::Env(_) => Vec::new(),
         })
@@ -297,8 +308,7 @@ impl Store {
         held.iter().flat_map(move |g| match g {
             Grant::Env(var) => vec![var.clone()],
             Grant::Named(name) => self
-                .tools
-                .get(name)
+                .tool(name)
                 .map_or(Vec::new(), |t| t.vars().map(String::from).collect()),
             Grant::Path(_) => Vec::new(),
         })
@@ -315,7 +325,7 @@ impl Store {
         };
         // Two tools may share a secret, and either one shows it.
         let shared: Vec<PathBuf> = self
-            .tools
+            .tools()
             .iter()
             .filter(|(name, _)| granted(name))
             .flat_map(|(_, tool)| tool.secret_paths().flat_map(|p| expand(p)))
@@ -328,7 +338,7 @@ impl Store {
             })
             .collect();
         let mut hidden = Vec::new();
-        for (name, tool) in &self.tools {
+        for (name, tool) in self.tools() {
             if granted(name) {
                 continue;
             }

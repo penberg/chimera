@@ -30,7 +30,7 @@ pub fn command(action: ToolAction) -> ExitCode {
 
 fn list() -> Result<(), String> {
     let store = Store::load()?;
-    for name in store.tools.keys() {
+    for name in store.tools().keys() {
         println!("{name}");
     }
     Ok(())
@@ -39,8 +39,7 @@ fn list() -> Result<(), String> {
 fn show(name: &str) -> Result<(), String> {
     let store = Store::load()?;
     let tool = store
-        .tools
-        .get(name)
+        .tool(name)
         .ok_or(format!("no tool '{name}' (see `chimera tool list`)"))?;
     let color = io::stdout().is_terminal()
         && env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
