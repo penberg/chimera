@@ -307,15 +307,30 @@ impl Store {
     /// What a run holding `grants` sees: the paths and variables it is
     /// granted, without the secrets of every tool it is not.
     pub fn view(&self, grants: &[Grant]) -> View {
+        let granted = |name: &str| {
+            grants
+                .iter()
+                .any(|g| matches!(g, Grant::Named(n) if n == name))
+        };
+        // Two tools may share a secret, and either one shows it.
+        let shared: Vec<PathBuf> = self
+            .tools
+            .iter()
+            .filter(|(name, _)| granted(name))
+            .flat_map(|(_, tool)| tool.secret_paths().flat_map(|p| expand(p)))
+            .collect();
         let mut view = View {
             open: self.paths(grants).flat_map(|p| expand(&p)).collect(),
             hidden: Vec::new(),
             env: self.vars(grants).collect(),
         };
         for (name, tool) in &self.tools {
-            if !grants.contains(&Grant::Named(name.clone())) {
-                view.hidden
-                    .extend(tool.secret_paths().flat_map(|p| expand(p)));
+            if !granted(name) {
+                view.hidden.extend(
+                    tool.secret_paths()
+                        .flat_map(|p| expand(p))
+                        .filter(|secret| !shared.iter().any(|s| secret.starts_with(s))),
+                );
             }
         }
         view.env.sort();
@@ -572,6 +587,18 @@ mod tests {
         );
         assert_eq!(v.hidden, [PathBuf::from("/keys/ssh")]);
         assert_eq!(v.env, ["X"]);
+    }
+
+    #[test]
+    fn a_secret_two_tools_share_is_shown_by_either() {
+        let s = store(&format!(
+            "{STORE}\n[tools.git]\nsecrets = [\"/keys/ssh\"]\n"
+        ))
+        .unwrap();
+        for tool in ["git", "ssh"] {
+            let v = s.view(&grants(tool));
+            assert_eq!(v.hidden, [PathBuf::from("/cache/key")], "{tool}");
+        }
     }
 
     #[test]
